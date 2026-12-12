@@ -1,14 +1,16 @@
-# Second Brain: A 3D Memory Visualizer for Claude Code
+# 🧠 Second Brain: A 3D Memory Visualizer for Claude Code
 
-![Second Brain overview: a dotted orange orb of memories with skills and apps orbiting it on rings](docs/screenshots/hero.png)
+[<img src="docs/screenshots/hero.png" alt="Second Brain overview: a dotted orange orb of memories with skills and apps orbiting it on rings" width="100%">](https://abduldevhub.github.io/Claude-Code-Second-Brain/)
 
-[![Live demo](https://img.shields.io/badge/demo-live-ff6a2b)](https://abduldevhub.github.io/Claude-Code-Second-Brain/)
-[![Tests](https://github.com/AbdulDevHub/Claude-Code-Second-Brain/actions/workflows/test.yml/badge.svg)](https://github.com/AbdulDevHub/Claude-Code-Second-Brain/actions/workflows/test.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Node 18.3+](https://img.shields.io/badge/node-%E2%89%A518.3-339933)
-![Zero dependencies](https://img.shields.io/badge/dependencies-0-success)
+[![Live Site](https://img.shields.io/badge/live-demo-2ea44f?style=for-the-badge)](https://abduldevhub.github.io/Claude-Code-Second-Brain/)
+[![Tests](https://img.shields.io/github/actions/workflow/status/AbdulDevHub/Claude-Code-Second-Brain/test.yml?label=tests&style=for-the-badge)](https://github.com/AbdulDevHub/Claude-Code-Second-Brain/actions/workflows/test.yml)
+![Node 18.3+](https://img.shields.io/badge/node-%E2%89%A518.3-339933?logo=nodedotjs&logoColor=white&style=for-the-badge)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success?style=for-the-badge)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE)
 
-## Project Overview
+---
+
+## 🧭 Project Overview
 
 Claude Code remembers you through plain files in `~/.claude`: your `CLAUDE.md`, per-project memories, notes, skills, plugins, MCP servers, sub-agents and hooks. They're scattered across folders and hard to see as a whole. Second Brain turns them into something you can explore.
 
@@ -18,7 +20,56 @@ Claude Code remembers you through plain files in `~/.claude`: your `CLAUDE.md`, 
 - **Private by default:** a local build script scans and scrubs your files, and refuses to write output if anything personal survives.
 - **Built from scratch:** hand-written layouts, 3D physics, camera and Canvas 2D renderer. No graph library, no WebGL, no npm dependencies. It opens straight from disk.
 
-## What you are looking at
+**Contents** | <a href="#-features"><kbd>✨ Features</kbd></a> <a href="#-installation"><kbd>📦 Install</kbd></a> <a href="#-what-you-are-looking-at"><kbd>🔭 Node Guide</kbd></a> <a href="#-views"><kbd>🪐 Views</kbd></a> <a href="#️-how-it-works"><kbd>⚙️ How It Works</kbd></a> <a href="#-faq"><kbd>❓ FAQ</kbd></a> <a href="#-project-structure"><kbd>📁 Structure</kbd></a>
+
+---
+
+## ✨ Features
+
+- **Seven layouts, one cloud.** Every layout writes the same number of seeded dust particles, so switching views morphs one cloud into the next. Drag to orbit (pan in 2D), scroll or pinch to zoom, and drag nodes in the force layouts. Auto-orbit drifts when idle.
+- **Data sheets.** Every node opens its real contents (sanitized markdown), metadata and clickable connections. Links between brain files jump to that node. Copy buttons grab a skill's `/command`, a tool's name or the file path.
+- **Health check.** Computed at build time, so public builds get it too: memories missing from their `MEMORY.md` index, `[[links]]` to files that don't exist (examples inside code are ignored), missing descriptions, notes with no links, files untouched for 120+ days, and parked tools.
+- **Parked tools.** Skills, mods and MCP servers switched off in Toolbox still appear with dashed rims, so the brain shows everything installed.
+- **Menu drawer.** Telemetry with active/total counts, channel filters, a 30-day activity chart (click a day to light up what changed), an event log and a runtime readout.
+- **Sound effects.** Soft synthesized cues for hovering, opening and closing nodes, switching views and pressing buttons (Web Audio, no audio files). The speaker pill next to Motion mutes them.
+- **Remembers your view.** The last tab, layout and sound setting come back on the next visit.
+- **Boot sequence.** A terminal-style cold start that reports what the scanner found, then the camera dives in.
+- **System screen.** An in-app architecture overview for anyone curious how it works.
+- **Privacy by construction.** Ordered redaction rules scrub emails, usernames and home paths. The build **fails** if anything personal survives, and MCP headers, env vars and arguments are never read into the output.
+
+![The System screen: a five-stage pipeline, key numbers and engineering notes](docs/screenshots/system.png)
+
+---
+
+## 📦 Installation
+
+Requires Node 18.3+. There are no dependencies to install.
+
+```bash
+npm run build:demo   # optional: rebuild the bundled demo brain
+npm run build        # scan your own ~/.claude into data.js
+npm run open         # build, then open index.html in your browser
+npm test             # 34 tests: parser, redaction, MCP and hook secrets, odd config files, graph, health, camera, physics, layouts
+```
+
+`index.html` opens straight from disk. With no `data.js`, it falls back to the fictional demo brain in [`demo/`](demo/), so a fresh clone works right away.
+
+### Build Options
+
+| Command | Result |
+| --- | --- |
+| `npm run build` | Your full brain, contents included. `data.js` is git-ignored. |
+| `npm run build:public -- --out public/data.js` | Structure, titles and descriptions only, with document contents withheld. Memory titles and descriptions still ship, so read them before you publish. |
+| `node scripts/build.mjs --redact my-handle` | Scrub extra words. You can also list them in `redact.local.txt` (git-ignored). |
+| `node scripts/build.mjs --home path/to/home --out file.js` | Build from any folder that contains a `.claude` directory. |
+
+### Parked Tools
+
+"Parked" means installed but switched off. I toggle tools with **Toolbox**, my own Claude Code mod that moves skills, mods and MCP servers between on and off locations without uninstalling them. The scanner reads the same state as the Toolbox mod: `~/.claude/skills-disabled/`, `CLAUDE_CODE_PLUGIN_DIRS` and `enabledPlugins` in `settings.json`, `mcpServers` in `~/.claude.json`, and `~/.claude/toolbox/parked-mcp.json`.
+
+---
+
+## 🔭 What You Are Looking At
 
 | | |
 | --- | --- |
@@ -46,7 +97,9 @@ Claude Code remembers you through plain files in `~/.claude`: your `CLAUDE.md`, 
 
 ![Skills cluster: active local and claude.ai skills next to dashed, parked ones](docs/screenshots/skills.png)
 
-## Views
+---
+
+## 🪐 Views
 
 | Tab | What it shows |
 | --- | --- |
@@ -65,22 +118,9 @@ The chrome stays minimal: tab pills, search, a Motion toggle with a speed slider
 
 ![Health tab: a 24/25 clean score, then groups of memories to tidy, each with a one-line fix and cards that open the file](docs/screenshots/health.png)
 
-## Features
+---
 
-- **Seven layouts, one cloud.** Every layout writes the same number of seeded dust particles, so switching views morphs one cloud into the next. Drag to orbit (pan in 2D), scroll or pinch to zoom, and drag nodes in the force layouts. Auto-orbit drifts when idle.
-- **Data sheets.** Every node opens its real contents (sanitized markdown), metadata and clickable connections. Links between brain files jump to that node. Copy buttons grab a skill's `/command`, a tool's name or the file path.
-- **Health check.** Computed at build time, so public builds get it too: memories missing from their `MEMORY.md` index, `[[links]]` to files that don't exist (examples inside code are ignored), missing descriptions, notes with no links, files untouched for 120+ days, and parked tools.
-- **Parked tools.** Skills, mods and MCP servers switched off in Toolbox still appear with dashed rims, so the brain shows everything installed.
-- **Menu drawer.** Telemetry with active/total counts, channel filters, a 30-day activity chart (click a day to light up what changed), an event log and a runtime readout.
-- **Sound effects.** Soft synthesized cues for hovering, opening and closing nodes, switching views and pressing buttons (Web Audio, no audio files). The speaker pill next to Motion mutes them.
-- **Remembers your view.** The last tab, layout and sound setting come back on the next visit.
-- **Boot sequence.** A terminal-style cold start that reports what the scanner found, then the camera dives in.
-- **System screen.** An in-app architecture overview for anyone curious how it works.
-- **Privacy by construction.** Ordered redaction rules scrub emails, usernames and home paths. The build **fails** if anything personal survives, and MCP headers, env vars and arguments are never read into the output.
-
-![The System screen: a five-stage pipeline, key numbers and engineering notes](docs/screenshots/system.png)
-
-## How it works
+## ⚙️ How It Works
 
 ```
 ~/.claude ──► scripts/build.mjs ──► redaction guard ──► data.js ──► js/layouts.js ──► js/renderer.js
@@ -105,35 +145,31 @@ The chrome stays minimal: tab pills, search, a Motion toggle with a speed slider
 
 **Performance notes.** Nodes and links are created with one fixed shape so V8 keeps property access monomorphic, which made the physics loop about 7x faster. Sprites replace per-frame gradients, stars and dust are batched by color and brightness into a few dozen fills per frame, and the HUD skips `backdrop-filter`, since a blur over a live canvas halves the frame rate.
 
-## Run it
+---
 
-Requires Node 18.3+. There are no dependencies to install.
+## ❓ FAQ
 
-```bash
-npm run build:demo   # optional: rebuild the bundled demo brain
-npm run build        # scan your own ~/.claude into data.js
-npm run open         # build, then open index.html in your browser
-npm test             # 34 tests: parser, redaction, MCP and hook secrets, odd config files, graph, health, camera, physics, layouts
-```
+**Does it upload my Claude Code memory anywhere?** No. The build runs locally and writes `data.js` next to `index.html`, and `data.js` is git-ignored. The page makes no network requests besides fonts and the two pinned markdown libraries.
 
-`index.html` opens straight from disk. With no `data.js`, it falls back to the fictional demo brain in [`demo/`](demo/), so a fresh clone works right away.
+**What does it read from `~/.claude`?** `CLAUDE.md`, `projects/*/memory/*.md`, notes, reference files, skills (local, claude.ai-synced and parked), plugins and mods, sub-agents, and the MCP server list from `~/.claude.json`. MCP headers, env vars and arguments are never read into the output.
 
-### Build options
+**Can I share my brain publicly?** Use `npm run build:public`, which keeps structure, titles and descriptions but withholds document contents. Read the output first; memory titles still ship.
 
-| Command | Result |
-| --- | --- |
-| `npm run build` | Your full brain, contents included. `data.js` is git-ignored. |
-| `npm run build:public -- --out public/data.js` | Structure, titles and descriptions only, with document contents withheld. Memory titles and descriptions still ship, so read them before you publish. |
-| `node scripts/build.mjs --redact my-handle` | Scrub extra words. You can also list them in `redact.local.txt` (git-ignored). |
-| `node scripts/build.mjs --home path/to/home --out file.js` | Build from any folder that contains a `.claude` directory. |
+**Does it need a GPU or WebGL?** No. It renders with Canvas 2D and works on phones.
 
-<a id="parked-tools"></a>
+---
 
-### Parked tools
+## 🚀 Development
 
-"Parked" means installed but switched off. I toggle tools with **Toolbox**, my own Claude Code mod that moves skills, mods and MCP servers between on and off locations without uninstalling them. The scanner reads the same state as the Toolbox mod: `~/.claude/skills-disabled/`, `CLAUDE_CODE_PLUGIN_DIRS` and `enabledPlugins` in `settings.json`, `mcpServers` in `~/.claude.json`, and `~/.claude/toolbox/parked-mcp.json`.
+Run the tests with `npm test`, and rebuild the bundled demo brain with `npm run build:demo`.
 
-## Project layout
+### Tech Stack
+
+Vanilla JavaScript (ES2022), Canvas 2D, Node.js. The browser loads only [marked](https://marked.js.org/) and [DOMPurify](https://github.com/cure53/DOMPurify) (pinned versions from cdnjs, with Subresource Integrity hashes) to render markdown safely. There's no framework, bundler or build step for the page itself. Built with Claude Code.
+
+---
+
+## 📁 Project Structure
 
 ```
 index.html            HUD markup and the System screen
@@ -152,20 +188,8 @@ test/                 node:test suites
 docs/screenshots/     the images in this README
 ```
 
-## Tech
+---
 
-Vanilla JavaScript (ES2022), Canvas 2D, Node.js. The browser loads only [marked](https://marked.js.org/) and [DOMPurify](https://github.com/cure53/DOMPurify) (pinned versions from cdnjs, with Subresource Integrity hashes) to render markdown safely. There's no framework, bundler or build step for the page itself.
-
-## FAQ
-
-**Does it upload my Claude Code memory anywhere?** No. The build runs locally and writes `data.js` next to `index.html`, and `data.js` is git-ignored. The page makes no network requests besides fonts and the two pinned markdown libraries.
-
-**What does it read from `~/.claude`?** `CLAUDE.md`, `projects/*/memory/*.md`, notes, reference files, skills (local, claude.ai-synced and parked), plugins and mods, sub-agents, and the MCP server list from `~/.claude.json`. MCP headers, env vars and arguments are never read into the output.
-
-**Can I share my brain publicly?** Use `npm run build:public`, which keeps structure, titles and descriptions but withholds document contents. Read the output first; memory titles still ship.
-
-**Does it need a GPU or WebGL?** No. It renders with Canvas 2D and works on phones.
-
-## License
+## 📄 License
 
 [MIT](LICENSE) © Abdul Hadi Khan · [GitHub](https://github.com/AbdulDevHub) · [LinkedIn](https://www.linkedin.com/in/abdul-hadi-khan)
