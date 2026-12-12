@@ -1,12 +1,12 @@
 # 🧠 Second Brain: A 3D Memory Visualizer for Claude Code
 
-[<img src="docs/screenshots/hero.png" alt="Second Brain overview: a dotted orange orb of memories with skills and apps orbiting it on rings" width="100%">](https://abduldevhub.github.io/Claude-Code-Second-Brain/)
+[<img src=".github/readme-header.webp" alt="Second Brain overview: a dotted orange orb of memories with skills and apps orbiting it on rings" width="100%">](https://abduldevhub.github.io/Claude-Code-Second-Brain/)
 
-[![Live Site](https://img.shields.io/badge/live-demo-2ea44f?style=for-the-badge)](https://abduldevhub.github.io/Claude-Code-Second-Brain/)
-[![Tests](https://img.shields.io/github/actions/workflow/status/AbdulDevHub/Claude-Code-Second-Brain/test.yml?label=tests&style=for-the-badge)](https://github.com/AbdulDevHub/Claude-Code-Second-Brain/actions/workflows/test.yml)
-![Node 18.3+](https://img.shields.io/badge/node-%E2%89%A518.3-339933?logo=nodedotjs&logoColor=white&style=for-the-badge)
-![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success?style=for-the-badge)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE)
+[<picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/live-demo.svg?variant=secondary&amp;split=true&amp;mode=dark&amp;logo=ri:LuGlobe"><img src="https://shieldcn.dev/badge/live-demo.svg?variant=secondary&amp;split=true&amp;mode=light&amp;logo=ri:LuGlobe" alt="Live Site"></picture>](https://abduldevhub.github.io/Claude-Code-Second-Brain/)
+[<picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/AbdulDevHub/Claude-Code-Second-Brain/ci.svg?workflow=test.yml&amp;label=tests&amp;variant=secondary&amp;split=true&amp;mode=dark&amp;logo=githubactions"><img src="https://shieldcn.dev/github/AbdulDevHub/Claude-Code-Second-Brain/ci.svg?workflow=test.yml&amp;label=tests&amp;variant=secondary&amp;split=true&amp;mode=light&amp;logo=githubactions" alt="Tests"></picture>](https://github.com/AbdulDevHub/Claude-Code-Second-Brain/actions/workflows/test.yml)
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/node-%E2%89%A518.3.svg?variant=secondary&amp;split=true&amp;mode=dark&amp;logo=nodedotjs"><img src="https://shieldcn.dev/badge/node-%E2%89%A518.3.svg?variant=secondary&amp;split=true&amp;mode=light&amp;logo=nodedotjs" alt="Node 18.3+"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/dependencies-0.svg?variant=secondary&amp;split=true&amp;mode=dark&amp;logo=ri:LuPackage"><img src="https://shieldcn.dev/badge/dependencies-0.svg?variant=secondary&amp;split=true&amp;mode=light&amp;logo=ri:LuPackage" alt="Zero Dependencies"></picture>
+[<picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/license-MIT.svg?variant=secondary&amp;split=true&amp;mode=dark&amp;logo=ri:LuScale"><img src="https://shieldcn.dev/badge/license-MIT.svg?variant=secondary&amp;split=true&amp;mode=light&amp;logo=ri:LuScale" alt="License: MIT"></picture>](LICENSE)
 
 ---
 
