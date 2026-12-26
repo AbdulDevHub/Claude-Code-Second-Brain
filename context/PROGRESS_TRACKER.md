@@ -23,6 +23,9 @@ When old log entries stop being useful, fold them into the "Earlier history" par
 - Publish: create the public GitHub repo, enable Pages (main, root), set the About description, topics and social preview image.
 
 ## Session log
+### 2026-12-26 — data sheet image
+- `docs/screenshots/data-sheet.png` re-shot with `?demo`.
+
 ### 2026-11-17 — orb camera, sound effects, refreshed images
 - Orb camera: the default pitch was negative, so the hub ring was seen from below (far side low and small, near side high). Default and reset pitch are now +0.42/+0.46 (from above): the nearest hubs sit at the bottom and look biggest.
 - Sound: `js/sfx.js` synthesizes cues with Web Audio (tap on any HUD button, hover tick, a two-note chime per node type on select, a falling blip on close, a whoosh on layout change). Silent until the first pointer or key press. Speaker pill `#sound` next to Motion; `prefs.sound` is saved with the view.
