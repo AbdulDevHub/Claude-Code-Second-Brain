@@ -11,6 +11,9 @@ export function createRedactor(userName, extra = []) {
   const encodedUser = escapeRegExp(encodePath(userName));
   // Whole words only, so a short name like "ada" leaves "adapter" alone.
   const words = [userName, ...extra].filter((w) => typeof w === 'string' && w.trim()).map(escapeRegExp);
+  // "ada.l" is also written "ada-l" in Claude's folder names and "ada l" in the labels made from them.
+  const parts = encodePath(userName).split('-').filter(Boolean);
+  if (parts.length > 1) words.push(parts.join('[-_ ]+'));
   const literals = words.length ? `(?<![A-Za-z0-9])(?:${words.join('|')})(?![A-Za-z0-9])` : '(?!)'; // (?!) never matches
   // Order matters: emails first (so a username inside an address goes with it), then home paths, then leftovers.
   const rules = [

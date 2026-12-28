@@ -25,6 +25,7 @@ test('search ranks titles over descriptions over text, then newest first', () =>
 test('search ignores accents and odd characters never break it', () => {
   const nodes = [{ id: 'a', label: 'Café notes' }];
   assert.deepEqual(ids('cafe', nodes), ['a']);
+  for (const q of ['"cafe notes"', 'notes, café', 'cafe?']) assert.deepEqual(ids(q, nodes), ['a'], q);
   for (const q of ['(', '[a', 'c++', '\\', '*']) assert.doesNotThrow(() => ids(q));
 });
 
@@ -34,5 +35,6 @@ test('the matching line is shown, cut around the match, with the words marked', 
   assert.ok(line.length < 125 && line.startsWith('…') && line.includes('edge cache'), line);
   assert.deepEqual([...Search.highlight('Edge cache, always', 'cache edge')].filter((p) => p.hit).map((p) => p.text), ['Edge', 'cache']);
   assert.equal([...Search.highlight('a <b> ui-checker', 'ui-checker')].map((p) => p.text).join(''), 'a <b> ui-checker', 'nothing is lost');
+  assert.deepEqual([...Search.highlight('한 한국 사람', '한')].map((p) => p.text), ['한', ' ', '한', '국 사람'], 'marking never repeats text');
   assert.equal(Search.matchLine({ desc: 'Only this', body: '' }, 'nothing'), 'Only this');
 });

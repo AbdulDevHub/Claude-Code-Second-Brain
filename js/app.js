@@ -633,7 +633,7 @@ function startSecondBrain(isDemo) {
     list[cursor].scrollIntoView({ block: 'nearest' });
   }
   function runSearch() {
-    if (!input.value.trim()) { state.searchHits = null; showResults(false); return; }
+    if (!input.value.trim()) { state.searchHits = null; $('#search-status').textContent = ''; showResults(false); return; }
     const hits = Search.search(nodes, input.value);
     state.searchHits = new Set(hits.map((h) => h.n.id));
     hitList.innerHTML = hits.length
@@ -646,6 +646,7 @@ function startSecondBrain(isDemo) {
       : '';
     note.textContent = !hits.length ? 'Nothing holds all of those words. Try fewer.'
       : hits.length > MAX_RESULTS ? `The best ${MAX_RESULTS} of ${hits.length}. Add a word to narrow it down.` : '';
+    $('#search-status').textContent = note.textContent || `${hits.length} result${hits.length === 1 ? '' : 's'}`;
     showResults(true);
     results.scrollTop = 0;
     setCursor(0);
@@ -653,7 +654,9 @@ function startSecondBrain(isDemo) {
   function openHit(id) { select(byId.get(id)); showResults(false); }
   input.addEventListener('input', runSearch);
   input.addEventListener('keydown', (e) => {
-    if (results.hidden || !rows().length) return;
+    if (results.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showResults(false); return; } // closes the list first, not the data sheet
+    if (!rows().length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setCursor(cursor + (e.key === 'ArrowDown' ? 1 : -1)); }
     else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); openHit(rows()[cursor].dataset.id); input.blur(); }
   });

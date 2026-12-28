@@ -3,7 +3,8 @@
 (() => {
   const WORD = /[\p{L}\p{N}]+/gu;
   const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const wordsOf = (q) => [...new Set(fold(q).split(/\s+/).filter(Boolean))];
+  // Quotes, commas and other marks around a word don't count; a word that is only marks stays as it is.
+  const wordsOf = (q) => [...new Set(fold(q).split(/\s+/).filter(Boolean).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') || w))];
   const plainWords = (q) => [...new Set(fold(q).match(WORD) || [])]; // for marking text: "ui-checker" is two words there
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -46,6 +47,13 @@
     return hits.sort((a, b) => b.score - a.score || (b.n.mtime || 0) - (a.n.mtime || 0) || a.n.label.localeCompare(b.n.label));
   }
 
+  /** How many characters at the start of `raw` make up the folded word `w`: accents and some scripts change length when folded. */
+  function markedLength(raw, w) {
+    let folded = 0, at = 0;
+    for (const c of raw) { if (folded >= w.length) break; folded += fold(c).length; at += c.length; }
+    return at;
+  }
+
   /** The words of `query` marked inside `text`: [{ text, hit }], in order. */
   function highlight(text, query) {
     const words = plainWords(query).sort((a, b) => b.length - a.length);
@@ -55,8 +63,8 @@
       const w = words.find((x) => fold(m[0]).startsWith(x));
       if (!w) continue;
       if (m.index > last) parts.push({ text: text.slice(last, m.index), hit: false });
-      parts.push({ text: text.slice(m.index, m.index + w.length), hit: true });
-      last = m.index + w.length;
+      last = m.index + markedLength(m[0], w);
+      parts.push({ text: text.slice(m.index, last), hit: true });
     }
     if (last < text.length) parts.push({ text: text.slice(last), hit: false });
     return parts;

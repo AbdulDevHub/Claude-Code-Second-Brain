@@ -1,5 +1,6 @@
 // Small file and text helpers shared by the scanners.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Reads a text file as UTF-8 with LF line endings and no BOM. */
 export const read = (path) => readFileSync(path, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
@@ -16,6 +17,10 @@ export const objectOr = (v) => (v && typeof v === 'object' && !Array.isArray(v) 
 /** Lists a directory, or returns [] when it does not exist or is a file. */
 export const ls = (path) => (isDir(path) ? readdirSync(path) : []);
 
+/** The markdown files directly in a folder. A folder or dead link that ends in ".md" is not one. */
+export const lsMarkdown = (path) => ls(path).filter((f) => f.endsWith('.md') && isFile(join(path, f)));
+
+export const isFile = (path) => existsSync(path) && statSync(path).isFile();
 export const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
 export const mtime = (path) => statSync(path).mtimeMs;
 /** When a memory was last written: the `modified` date Claude Code keeps in its frontmatter, or the file's own date. */
@@ -76,7 +81,7 @@ function listItems(lines, from) {
 
 /**
  * Minimal YAML frontmatter parser: top-level `key: value`, one level of nesting (`metadata:` + indented keys),
- * block lists (`tools:` + `- item` lines, joined with ", ") and folded/literal block scalars (`>` / `|`).
+ * block lists (`tools:` + `- item` lines, joined with ", "), `[a, b]` lists over several lines and folded/literal block scalars (`>` / `|`).
  * Deeper nesting is skipped, so a key inside an inline MCP server can't pass for one of the file's own.
  */
 export function frontmatter(text) {
@@ -84,7 +89,8 @@ export function frontmatter(text) {
   if (!m) return { meta: {}, body: text };
   const meta = {};
   let parent = null, depth = 0;
-  const lines = m[1].split('\n');
+  const joined = m[1].replace(/^[\w-]+:[ \t]*\[[^\]\n]*(?:\n(?:[ \t]+|(?=\]))[^\]\n]*)+\]/gm, (list) => list.replace(/\s*\n\s*/g, ' '));
+  const lines = joined.split('\n');
   for (const [i, line] of lines.entries()) {
     const kv = line.match(/^(\s*)([\w-]+):\s*(.*)$/);
     if (!kv) continue;

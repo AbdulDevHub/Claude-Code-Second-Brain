@@ -4,7 +4,7 @@
 // settings.enabledPlugins, ~/.claude.json mcpServers and toolbox/parked-mcp.json.
 import { join, basename, dirname } from 'node:path';
 import { existsSync, openSync, readSync, closeSync } from 'node:fs';
-import { read, readJson, objectOr, ls, isDir, mtime, modifiedAt, titleCase, firstHeading, frontmatter, escapeRegExp, encodePath, modelFamily, MODEL_CATALOG, catalogModel } from './text.mjs';
+import { read, readJson, objectOr, ls, lsMarkdown, isDir, mtime, modifiedAt, titleCase, firstHeading, frontmatter, escapeRegExp, encodePath, modelFamily, MODEL_CATALOG, catalogModel } from './text.mjs';
 import { MENTION_SOURCES } from './graph.mjs';
 
 const NOT_MODS = new Set(['cache', 'data', 'marketplaces', 'store', 'synced']);
@@ -107,7 +107,7 @@ function projectList(ctx) {
 function scanMemory(g, ctx) {
   for (const { dir, key, label } of ctx.projects) {
     const memDir = join(ctx.claude, 'projects', dir, 'memory');
-    const files = ls(memDir).filter((f) => f.endsWith('.md'));
+    const files = lsMarkdown(memDir);
     if (!files.length) continue;
     // "*" stands for the home part of the folder name, which is never shown, so the path still works as a pattern.
     const shown = `~/.claude/projects/${key === dir ? '' : '*'}${key}/memory`;
@@ -138,7 +138,7 @@ function scanMemory(g, ctx) {
 // ---------- notes/: cross-project notes hanging off INDEX.md ----------
 function scanNotes(g, ctx) {
   const dir = join(ctx.claude, 'notes');
-  const files = ls(dir).filter((f) => f.endsWith('.md'));
+  const files = lsMarkdown(dir);
   const hasIndex = files.includes('INDEX.md');
   for (const f of files) {
     const path = join(dir, f);
@@ -172,8 +172,8 @@ function scanDocFolders(g, ctx, root, { hub, type, prefix, group }) {
         desc: `A folder of ${files.length} documents, shown as one`, body: `# ${label}\n\n${shown}\n`,
       });
       g.link(hub, id);
-      g.register(id, { slugs: [folder] });
-      for (const f of files) g.register(id, { path: f.path, slugs: [basename(f.path, '.md')] }); // links to a file in it lead here
+      g.register(id, { slugs: [folder], weak: true });
+      for (const f of files) g.register(id, { path: f.path, slugs: [basename(f.path, '.md')], weak: true }); // links to a file in it lead here
       continue;
     }
     const parent = files.length === 1 ? hub : addGroup(g, hub.slice(4), `${group}-${folder}`, label, `Documents in ${type === 'note' ? 'notes' : 'reference'}/${folder}`);
@@ -329,7 +329,7 @@ function markdownFiles(dir, rel = '', depth = 0) {
   return out;
 }
 
-/** A short tools line: "Read, Bash, playwright (3)" or "All tools except Write". MCP tools are counted per server. */
+/** A short tools line: "Read, playwright (3), github (all)" or "All tools except Write". MCP tools are counted per server. */
 export function agentTools(meta) {
   const denied = toolList(meta.disallowedTools);
   return (toolList(meta.tools) || 'All tools') + (denied ? ` except ${denied}` : '');
@@ -338,9 +338,11 @@ function toolList(value) {
   const names = (typeof value === 'string' ? value : '').replace(/^\[|\]$/g, '').split(',').map((t) => t.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
   const servers = new Map(), out = [];
   for (const t of names) {
-    const server = t.match(/^mcp__(.+?)__/)?.[1] ?? t.match(/^mcp__(.+)$/)?.[1];
-    if (server) servers.set(server, (servers.get(server) || 0) + 1);
-    else out.push(t);
+    const [, server, tool] = t.match(/^mcp__(.+?)(?:__(.+))?$/) || [];
+    if (!server) out.push(t);
+    else if (server === '*') out.push('every MCP tool');
+    else if (!tool || tool === '*') servers.set(server, 'all'); // the whole server
+    else if (servers.get(server) !== 'all') servers.set(server, (servers.get(server) || 0) + 1);
   }
   for (const [server, n] of servers) out.push(`${server} (${n})`);
   return out.join(', ');
@@ -366,7 +368,7 @@ function scanAgents(g, ctx) {
       const inClaude = normalizePath(path).startsWith(`${normalizePath(ctx.claude)}/`);
       const id = g.addNode(`agent:${name}`, {
         label: name, type: 'agent', sub: folder || undefined, from: mod ? `${mod.label} mod` : undefined, file: inClaude ? tilde(ctx, path) : undefined,
-        body, mtime: mtime(path), desc: meta.description, model: meta.model || subDefault, effort: meta.effort, tools: agentTools(meta),
+        body, mtime: mtime(path), desc: meta.description, model: meta.model || subDefault, defaultModel: !meta.model && subDefault ? true : undefined, effort: meta.effort, tools: agentTools(meta),
         active: mod ? mod.active : true,
       });
       g.link(groups[mod ? 'mod' : 'you'] || 'hub:agent', id);
@@ -548,7 +550,7 @@ function scanHooks(g, ctx) {
 
 function scanReference(g, ctx) {
   const files = [
-    ...ls(join(ctx.claude, 'reference')).filter((f) => f.endsWith('.md')).map((f) => join(ctx.claude, 'reference', f)),
+    ...lsMarkdown(join(ctx.claude, 'reference')).map((f) => join(ctx.claude, 'reference', f)),
     join(ctx.claude, 'WORKFLOW.md'),
   ].filter((p) => existsSync(p) && !isDir(p));
   for (const path of files) {
