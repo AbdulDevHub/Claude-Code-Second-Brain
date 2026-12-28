@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { frontmatter, firstHeading, modelFamily, catalogModel, MODEL_CATALOG } from '../scripts/lib/text.mjs';
+import { frontmatter, firstHeading, mtime, modelFamily, catalogModel, MODEL_CATALOG } from '../scripts/lib/text.mjs';
 import { createRedactor } from '../scripts/lib/redact.mjs';
 import { BrainGraph, mentionPattern } from '../scripts/lib/graph.mjs';
 import { mcpEndpoint, projectLabel, splitPluginDirs, hookScript, agentTools } from '../scripts/lib/sources.mjs';
@@ -307,6 +307,17 @@ test('memories are dated by the time Claude wrote them, when their frontmatter s
   const at = (id) => nodes.find((n) => n.id === id).mtime;
   assert.equal(at('memory:p/a'), Date.UTC(2026, 0, 2, 3, 4, 5));
   assert.ok(Date.now() - at('memory:p/b') < 60_000, 'a date that makes no sense falls back to the file');
+});
+
+test('the 1980 placeholder date of unpacked files counts as no date', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-'));
+  try {
+    const path = join(dir, 'a.md');
+    writeFileSync(path, 'x');
+    assert.ok(mtime(path) > 0);
+    utimesSync(path, new Date(1980, 0, 1), new Date(1980, 0, 1));
+    assert.equal(mtime(path), 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('project names come from the session folder when there is one', () => {
