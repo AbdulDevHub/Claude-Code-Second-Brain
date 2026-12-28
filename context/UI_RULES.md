@@ -12,7 +12,8 @@ Read before adding or moving any on-screen element. Update when a layout rule or
 - Decks (Skills, Applications, Health) overlay the dimmed canvas below the header. The canvas gets `pointer-events: none` while a deck is open.
 
 ## Interaction
-- Click-first: pills and tabs toggle state, and every action is reachable by pointer. No keyboard-shortcut labels (Escape still closes things).
+- Click-first: pills and tabs toggle state, and every action is reachable by pointer. No keyboard-shortcut labels (Escape still closes things; in search, arrows move and Enter opens).
+- No default browser controls: the speed slider, scrollbars and the search clear button are styled in `style.css`. Any new slider or dropdown must match.
 - Clicking a node, card, search result or log row calls `select()`, which opens the data sheet and makes the camera follow.
 - Respect `prefers-reduced-motion`: no auto-orbit, no morph, no CSS animations.
 

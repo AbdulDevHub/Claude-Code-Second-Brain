@@ -16,7 +16,8 @@ Claude Code remembers you through plain files in `~/.claude`: your `CLAUDE.md`, 
 
 - **Every node is a real file**, and every line is a real link between files (`[[wikilinks]]`, references, tool mentions). Click one to read it.
 - **Seven views of one brain:** a dotted 3D orb, a 3D force graph, 2D rings, hex, circle and force maps, and a timeline, with thousands of particles morphing between them.
-- **A health check for your setup:** it flags memories missing from `MEMORY.md` (so Claude never loads them), broken `[[links]]`, missing descriptions, hooks whose script is gone, unlinked or stale notes, and parked tools.
+- **A health check for your setup:** it flags memories saved twice, memories missing from `MEMORY.md`, lessons Claude only knows in one project, broken `[[links]]`, hooks whose script is gone and more, and copies a prompt that asks Claude Code to fix them.
+- **Search that finds things:** type any words in any order, see the line that matched, and press Enter to open the top result.
 - **Private by default:** a local build script scans and scrubs your files, and refuses to write output if anything personal survives.
 - **Built from scratch:** hand-written layouts, 3D physics, camera and Canvas 2D renderer. No graph library, no WebGL, no npm dependencies. It opens straight from disk.
 
@@ -28,7 +29,8 @@ Claude Code remembers you through plain files in `~/.claude`: your `CLAUDE.md`, 
 
 - **Seven layouts, one cloud.** Every layout writes the same number of seeded dust particles, so switching views morphs one cloud into the next. Drag to orbit (pan in 2D), scroll or pinch to zoom, and drag nodes in the force layouts. Auto-orbit drifts when idle.
 - **Data sheets.** Every node opens its real contents (sanitized markdown), metadata and clickable connections. Links between brain files jump to that node. Copy buttons grab a skill's `/command`, a tool's name or the file path.
-- **Health check.** Computed at build time, so public builds get it too: memories missing from their `MEMORY.md` index, `[[links]]` to files that don't exist (examples inside code are ignored), missing descriptions, notes with no links, files untouched for 120+ days, and parked tools.
+- **Search.** Every word has to match, in any order. Titles count most, then descriptions, project names and text, and the matching line shows under each result. Arrow keys move, Enter opens.
+- **Health check.** Computed at build time, so public builds get it too: memories saved twice (common after a project folder is renamed), memories missing from their `MEMORY.md` index, an index past the 200 lines or 25 KB that Claude Code loads, `[[links]]` to files that don't exist (examples inside code are ignored), missing descriptions, notes with no links, files untouched for 120+ days, and parked tools. It also lists memories about you or how you like to work that only one project loads. **Copy fix prompt** gives you a request to paste into Claude Code, which asks before it changes anything.
 - **Parked tools.** Skills, mods and MCP servers switched off in Toolbox still appear with dashed rims, so the brain shows everything installed.
 - **Menu drawer.** Telemetry with active/total counts, channel filters, a 30-day activity chart (click a day to light up what changed), an event log and a runtime readout.
 - **Sound effects.** Soft synthesized cues for hovering, opening and closing nodes, switching views and pressing buttons (Web Audio, no audio files). The speaker pill next to Motion mutes them.
@@ -49,7 +51,7 @@ Requires Node 18.3+. There are no dependencies to install.
 npm run build:demo   # optional: rebuild the bundled demo brain
 npm run build        # scan your own ~/.claude into data.js
 npm run open         # build, then open index.html in your browser
-npm test             # 34 tests: parser, redaction, MCP and hook secrets, odd config files, graph, health, camera, physics, layouts
+npm test             # parser, redaction, MCP and hook secrets, odd config files, graph, health, search, camera, physics, layouts
 ```
 
 `index.html` opens straight from disk. With no `data.js`, it falls back to the fictional demo brain in [`demo/`](demo/), so a fresh clone works right away.
@@ -75,11 +77,11 @@ npm test             # 34 tests: parser, redaction, MCP and hook secrets, odd co
 | --- | --- |
 | **Core** (white sparkle, center) | `~/.claude/CLAUDE.md`, the global instructions loaded into every session. The white cluster around it holds its `##` sections. |
 | **Hubs** (labelled; hex badges on the ring in the Orb and Rings views) | One per category: Memory, Notes, Skills, Mods, MCP Servers, Agents, Models, Hooks, Reference. Each takes its category's color and icon. |
-| **Memories and notes** (orange, red) | `projects/*/memory/*.md`, the facts Claude saved per project, and the notes index, as bright points on the orb. |
+| **Memories and notes** (orange, red) | `projects/*/memory/*.md`, the facts Claude saved per project, and `notes/` with its subfolders, as bright points on the orb. |
 | **Skills** (amber beads) | Local skills, claude.ai-synced skills and **parked** skills switched off in [Toolbox](#parked-tools), as dots on the orb's sphere and in the Rings map. |
 | **Hooks** (teal beads) | Scripts registered under `hooks` in your `settings.json`, in each mod's `hooks/hooks.json` and in each project's `.claude/settings.json`, one per script and grouped by owner, with their events, matchers and timeouts. The commands themselves are never read into the output. Like skills, they are dots on the orb's sphere and in the Rings map. |
-| **Models** (pink) | Claude (Fable, Opus, Sonnet, Haiku) plus other popular models (Gemini, Gemma, ChatGPT, Grok, Llama, DeepSeek, Qwen, Mistral and more). A model is **active** when something names it: the default `model` in `settings.json` (linked to the core), an agent's or skill's `model:` (linked to it), a mention in your instructions, memories, notes or reference, or an alias in the free-helpers `helpers/config.json` (FreeLLMAPI hub; only model names are read). The rest show as inactive. Health flags a `model:` that names no known model. |
-| **Apps** (blue hex badges) | Mods, marketplace plugins, MCP servers and agents: dots on the orb's sphere and in the Rings map. MCP servers show only a secret-free host or package name. |
+| **Models** (pink) | Claude (Fable, Opus, Sonnet, Haiku) plus other popular models (Gemini, Gemma, ChatGPT, Grok, Llama, DeepSeek, Qwen, Mistral and more). A model is **active** when something names it: the default `model` in `settings.json` (linked to the core), the sub-agent default (`CLAUDE_CODE_SUBAGENT_MODEL`), an agent's or skill's `model:` (linked to it), a mention in your instructions, memories, notes or reference, or an alias in the free-helpers `helpers/config.json` (FreeLLMAPI hub; only model names are read). The rest show as inactive. Health flags a `model:` that names no known model. |
+| **Apps** (blue hex badges) | Mods, marketplace and claude.ai plugins, MCP servers and agents: dots on the orb's sphere and in the Rings map. MCP servers show only a secret-free host or package name. Agents show their model, effort and tools, and the ones a plugin brings carry its name (`plugin:agent`). |
 | **Dashed rims** | Parked tools: installed but switched off. They carry no signal pulses. |
 | **Solid / dashed lines** | Structure and `[[wikilinks]]` / mentions of a tool inside a document. Faint in the structured layouts, lit when you hover or select. |
 | **Dust** | Decorative particles shaped by the layout and colored by the category whose sector they sit in. They aren't clickable. |
@@ -106,9 +108,9 @@ npm test             # 34 tests: parser, redaction, MCP and hook secrets, odd co
 | **3D orbs** | **Orb**: the dotted sphere, made of every item (knowledge, skills, hooks, mods, MCP servers, agents) as evenly spread dots (named on hover) topped up with decorative dust, with the category hubs as hex badges on one orbit ring. **Neural**: the original force-directed 3D graph. |
 | **2D map** | **Force**, **Circle**, **Hex** (honeycomb tiles) and **Rings** (the flat twin of the orb: every item takes a dot of the dotted rows in its colored wedge, slowly replacing the filler dots as you add more; parked or unused items sit in the faint outer rim, category hubs as hex badges on the outer ring, names on hover). Drag pans. |
 | **Timeline** | One lane per category, placed by last-modified date. Recent weeks get more room than old months. |
-| **Skills** | A deck of every skill ranked by size, with its rough token cost and active/parked state. |
-| **Applications** | MCP servers, mods, agents and hooks as hex tiles. Agents kept in subfolders of `~/.claude/agents/` show their folder. |
-| **Health** | What to tidy in `~/.claude`, grouped by problem, with a one-line fix for each group. Click a card to open the file. |
+| **Skills** | A deck of every skill ranked by size, with its rough token cost when used, its active/parked state, and what all their names and descriptions cost in every session. |
+| **Applications** | MCP servers, mods, agents and hooks as hex tiles. Agents show which model runs them, and their folder or plugin. |
+| **Health** | What to tidy in `~/.claude`, grouped by problem, with a one-line fix and a prompt to copy for each group. Click a card to open the file. |
 
 The chrome stays minimal: tab pills, search, a Motion toggle with a speed slider, and zoom controls. **Menu** opens a drawer with telemetry, channels, the activity chart, the event log and the runtime readout.
 
@@ -116,7 +118,7 @@ The chrome stays minimal: tab pills, search, a Motion toggle with a speed slider
 
 ![Timeline view: one lane per category, nodes placed by last-modified date](docs/screenshots/timeline.png)
 
-![Health tab: a 24/25 clean score, then groups of memories to tidy, each with a one-line fix and cards that open the file](docs/screenshots/health.png)
+![Health tab: a clean score, then groups of things to tidy, each with a one-line fix, a copy button and cards that open the file](docs/screenshots/health.png)
 
 ---
 
@@ -134,13 +136,14 @@ The chrome stays minimal: tab pills, search, a Motion toggle with a speed slider
 | --- | --- |
 | [`scripts/lib/sources.mjs`](scripts/lib/sources.mjs) | One scanner per source (CLAUDE.md, memory, notes, skills, mods, plugins, agents, MCP, reference). It reads on/off state from the same places as the Toolbox mod. |
 | [`scripts/lib/graph.mjs`](scripts/lib/graph.mjs) | Node/link registry with de-duplication and cross-link resolution: `[[wikilinks]]`, relative `.md` links, and name mentions with context rules so plain words like "review" don't create false links. |
-| [`scripts/lib/health.mjs`](scripts/lib/health.mjs) | Read-only health checks over the finished graph (unindexed memories, broken links, missing descriptions, orphans, stale files, parked tools). |
+| [`scripts/lib/health.mjs`](scripts/lib/health.mjs) | Read-only health checks over the finished graph (copies, unindexed memories, broken links, missing descriptions, stale files and more), plus the prompt that asks Claude Code to fix each kind. |
 | [`scripts/lib/redact.mjs`](scripts/lib/redact.mjs) | Ordered scrub rules (emails, then home paths in Windows/Git Bash/POSIX forms, then encoded project folders, then whole-word usernames) plus the final leak check. |
 | [`js/layouts.js`](js/layouts.js) | Target positions for each structured layout (orb, circle, hex, rings, timeline), plus the seeded dust cloud and captions that go with it. Pure math, so the tests run it. |
 | [`js/glyphs.js`](js/glyphs.js) | Line icons for tool badges, picked from a tool's name with a per-type fallback. |
 | [`js/engine.js`](js/engine.js) | The d3-force model rebuilt for 3D (with a flat mode for the 2D force map): many-body repulsion, Hooke springs with degree bias, gravity, soft collisions and alpha cooling. Also an orbit camera where every property eases toward a goal. |
 | [`js/renderer.js`](js/renderer.js) | Starfield, the dust cloud (morphed point by point and batched by color and brightness), synapses with travelling pulses, glowing knowledge nodes, hex and bead badges, and the sparkle core. Glows, badges and icons are pre-rendered once and stamped with additive blending. Labels are placed greedily with overlap culling. |
 | [`js/sfx.js`](js/sfx.js) | Sound effects synthesized with Web Audio: enveloped tones (a note per node type) and a filtered-noise whoosh for view changes. Silent until the first click, as browsers require. |
+| [`js/search.js`](js/search.js) | Word search over titles, descriptions, projects and text, with the line to show for each result. Pure functions, so the tests run it. |
 | [`js/app.js`](js/app.js) | HUD wiring: views and layouts, pointer and touch input, data sheet with copy buttons, skills, apps and health decks, menu drawer, filters, search, activity chart, boot sequence. |
 
 **Performance notes.** Nodes and links are created with one fixed shape so V8 keeps property access monomorphic, which made the physics loop about 7x faster. Sprites replace per-frame gradients, stars and dust are batched by color and brightness into a few dozen fills per frame, and the HUD skips `backdrop-filter`, since a blur over a live canvas halves the frame rate.
@@ -179,6 +182,7 @@ js/glyphs.js          badge icons
 js/engine.js          3D physics + orbit camera (no dependencies)
 js/renderer.js        Canvas 2D renderer
 js/sfx.js             synthesized sound effects
+js/search.js          word search and matching lines
 js/app.js             HUD wiring and interaction
 scripts/build.mjs     CLI entry: scan, redact, leak-check, write data.js
 scripts/lib/          text helpers, redaction, graph, scanners
