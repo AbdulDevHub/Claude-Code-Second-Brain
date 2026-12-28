@@ -19,7 +19,7 @@ export class BrainGraph {
     this.nodes = new Map();
     this.links = [];
     this.linkKeys = new Set();
-    this.bySlug = new Map();
+    this.bySlug = new Map(); // slug -> [{ id, scope }]; two projects can each have a memory with the same name
     this.byPath = new Map();
     this.documents = new Map(); // id -> { text, dir } for link resolution
     this.unresolved = []; // { source, target } for [[wikilinks]] and .md links that point nowhere
@@ -51,11 +51,23 @@ export class BrainGraph {
     this.links.push({ source, target, kind });
   }
 
-  /** Makes a node reachable by file path and by slug, and (optionally) scans its text for links. */
-  register(id, { path, slugs = [], text, dir } = {}) {
+  /**
+   * Makes a node reachable by file path and by slug, and (optionally) scans its text for links.
+   * `scope` is the project folder a memory belongs to; its [[links]] look there first.
+   */
+  register(id, { path, slugs = [], text, dir, scope } = {}) {
     if (path) this.byPath.set(resolve(path).toLowerCase(), id);
-    for (const s of slugs) if (s) this.bySlug.set(s.toLowerCase(), id);
-    if (text != null) this.documents.set(id, { text, dir });
+    for (const s of new Set(slugs.filter(Boolean).map((s) => s.toLowerCase()))) {
+      if (!this.bySlug.has(s)) this.bySlug.set(s, []);
+      this.bySlug.get(s).push({ id, scope });
+    }
+    if (text != null) this.documents.set(id, { text, dir, scope });
+  }
+
+  /** The node a [[slug]] points at: the same project first, then notes and tools, then any other project. */
+  findSlug(slug, scope) {
+    const hits = this.bySlug.get(slug.toLowerCase()) || [];
+    return (hits.find((h) => h.scope && h.scope === scope) || hits.findLast((h) => !h.scope) || hits.at(-1))?.id;
   }
 
   resolveCrossLinks() {
@@ -68,7 +80,7 @@ export class BrainGraph {
       const { dir } = doc;
       const text = stripCode(doc.text); // `[[example]]` in code is documentation, not a link
       for (const m of text.matchAll(/\[\[([^\]|#\n]{1,80})(?:[|#][^\]\n]*)?\]\]/g)) {
-        const slug = m[1].trim(), hit = this.bySlug.get(slug.toLowerCase());
+        const slug = m[1].trim(), hit = this.findSlug(slug, doc.scope);
         if (hit) { this.refs.push({ source: id, target: hit }); this.link(id, hit, 'wikilink'); } else if (slug) miss(id, slug);
       }
       if (dir) for (const m of text.matchAll(/\]\(([^)#\s]+\.md)\)/g)) {
@@ -84,8 +96,8 @@ export class BrainGraph {
     }
   }
 
-  toJSON(stats, health = []) {
-    return { nodes: [...this.nodes.values()], links: this.links, stats, health };
+  toJSON(stats, health = [], healthKinds = []) {
+    return { nodes: [...this.nodes.values()], links: this.links, stats, health, healthKinds };
   }
 }
 

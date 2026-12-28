@@ -4,7 +4,7 @@
 // settings.enabledPlugins, ~/.claude.json mcpServers and toolbox/parked-mcp.json.
 import { join, basename, dirname } from 'node:path';
 import { existsSync, openSync, readSync, closeSync } from 'node:fs';
-import { read, readJson, objectOr, ls, isDir, mtime, titleCase, firstHeading, frontmatter, escapeRegExp, modelFamily, MODEL_CATALOG, catalogModel } from './text.mjs';
+import { read, readJson, objectOr, ls, isDir, mtime, modifiedAt, titleCase, firstHeading, frontmatter, escapeRegExp, encodePath, modelFamily, MODEL_CATALOG, catalogModel } from './text.mjs';
 import { MENTION_SOURCES } from './graph.mjs';
 
 const NOT_MODS = new Set(['cache', 'data', 'marketplaces', 'store', 'synced']);
@@ -12,9 +12,11 @@ const HUBS = { memory: 'Memory', notes: 'Notes', skill: 'Skills', mod: 'Mods', a
 
 /** `~/.claude/...` display path for a file under the Claude folder. */
 const tilde = (ctx, path) => `~/.claude/${path.slice(ctx.claude.length + 1).replace(/\\/g, '/')}`;
+const lineCount = (text) => (text ? text.trimEnd().split('\n').length : 0);
 const normalizePath = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
 export function scanAll(g, ctx) {
+  ctx.projects = projectList(ctx);
   scanCore(g, ctx);
   for (const [key, label] of Object.entries(HUBS)) {
     g.addNode(`hub:${key}`, { label, type: 'hub', desc: `Every ${label.toLowerCase().replace(/s$/, '')} in the brain` });
@@ -38,7 +40,7 @@ function scanCore(g, ctx) {
   const path = join(ctx.claude, 'CLAUDE.md');
   const text = existsSync(path) ? read(path) : '';
   const when = text ? mtime(path) : 0;
-  g.addNode('core', { label: 'Claude', type: 'core', file: '~/.claude/CLAUDE.md', body: text, mtime: when, desc: 'Global instructions loaded into every session' });
+  g.addNode('core', { label: 'Claude', type: 'core', file: '~/.claude/CLAUDE.md', body: text, lines: lineCount(text), mtime: when, desc: 'Global instructions loaded into every session' });
   for (const part of text.split(/(?:^|\n)(?=## )/).filter((p) => p.startsWith('## '))) {
     const heading = part.match(/^## (.+)/)[1].trim();
     const id = g.addNode(`section:${heading}`, {
@@ -51,30 +53,73 @@ function scanCore(g, ctx) {
 }
 
 // ---------- projects/*/memory: one hub per project, one node per memory file ----------
+const LOCATION_DIRS = /^((?:Documents|Downloads|OneDrive|Desktop)-)+/i;
 const CONTAINER_DIRS = /^((?:Coding-Projects|Code|Projects|Documents|Downloads|OneDrive|Desktop|repos|src|dev)-)+/i;
-/** "OneDrive-Documents-CSC384-A2" -> "CSC384 A2": drop the folders that only hold projects. */
-export function projectLabel(key) {
+/**
+ * A readable name from an encoded folder key: "OneDrive-Documents-CSC384-A2" -> "CSC384 A2" drops the folders that
+ * only hold projects. The encoding turns both "/" and "-" into "-", so "Shop-web" could be Shop/web or a project of its
+ * own; only keys in `parents`, known to be folders that hold other projects, are dropped from the front.
+ */
+export function projectLabel(key, parents = []) {
   if (/scratch/i.test(key)) return 'Scratch Session';
-  return key.replace(CONTAINER_DIRS, '').replace(/-/g, ' ') || 'Home';
+  const parent = parents.filter((k) => key.startsWith(`${k}-`)).sort((a, b) => b.length - a.length)[0];
+  const rest = parent ? key.slice(parent.length + 1) : key.replace(parents.includes(key) ? LOCATION_DIRS : CONTAINER_DIRS, '');
+  return rest.replace(/-+/g, ' ').trim() || 'Home';
+}
+
+/** The working folder a project's newest session log names, or null. Only the first 64 KB of that log are read. */
+function sessionFolder(projectDir) {
+  const logs = ls(projectDir).filter((f) => f.endsWith('.jsonl')).map((f) => join(projectDir, f));
+  if (!logs.length) return null;
+  const newest = logs.reduce((a, b) => (mtime(a) >= mtime(b) ? a : b));
+  try {
+    const fd = openSync(newest, 'r'), buf = Buffer.alloc(65536);
+    const head = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+    closeSync(fd);
+    const m = head.match(/"cwd":"((?:[^"\\]|\\.)*)"/);
+    return m ? JSON.parse(`"${m[1]}"`) : null;
+  } catch { return null; }
+}
+
+const up = (path) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+/** Every folder under ~/.claude/projects as { dir, key, label, cwd }. `key` is the folder name without the home part. */
+function projectList(ctx) {
+  const root = join(ctx.claude, 'projects');
+  const homePart = new RegExp(`^(?:[a-z]-)?-(?:Users|home)-${escapeRegExp(encodePath(ctx.userName))}(-|$)`, 'i');
+  const list = ls(root).filter((d) => isDir(join(root, d))).map((dir) => ({ dir, key: dir.replace(homePart, ''), cwd: sessionFolder(join(root, dir)) }));
+  for (const p of list) {
+    // The session's own folder gives the exact name. It can be a subfolder, so walk up to the one this project is named after.
+    let at = p.cwd ? p.cwd.replace(/\\/g, '/').replace(/\/+$/, '') : '';
+    while (at.includes('/') && encodePath(at).toLowerCase() !== p.dir.toLowerCase()) at = up(at);
+    p.folder = at.includes('/') ? at : '';
+  }
+  // Folders that really hold another project, going by those paths. They name the projects whose logs are gone.
+  const holders = new Set();
+  for (const p of list) for (let at = up(p.folder); at.includes('/'); at = up(at)) holders.add(encodePath(at).toLowerCase());
+  const parents = list.filter((p) => p.key && holders.has(p.dir.toLowerCase())).map((p) => p.key);
+  for (const p of list) {
+    const name = p.key && !/scratch/i.test(p.key) ? p.folder.slice(p.folder.lastIndexOf('/') + 1).replace(/[-_]+/g, ' ').trim() : '';
+    p.label = name || projectLabel(p.key, parents);
+  }
+  return list;
 }
 
 function scanMemory(g, ctx) {
-  const root = join(ctx.claude, 'projects');
-  for (const dir of ls(root)) {
-    const memDir = join(root, dir, 'memory');
+  for (const { dir, key, label } of ctx.projects) {
+    const memDir = join(ctx.claude, 'projects', dir, 'memory');
     const files = ls(memDir).filter((f) => f.endsWith('.md'));
     if (!files.length) continue;
-    const key = dir.replace(new RegExp(`^[a-z]--Users-${escapeRegExp(ctx.userName)}(-|$)`, 'i'), '');
-    const label = projectLabel(key);
+    // "*" stands for the home part of the folder name, which is never shown, so the path still works as a pattern.
+    const shown = `~/.claude/projects/${key === dir ? '' : '*'}${key}/memory`;
     const indexPath = join(memDir, 'MEMORY.md');
     const indexText = existsSync(indexPath) ? read(indexPath) : '';
     const titles = new Map([...indexText.matchAll(/\[([^\]]+)\]\(([^)]+\.md)\)/g)].map((m) => [m[2], m[1]]));
     const projId = g.addNode(`project:${key}`, {
-      label, type: 'project', file: `~/.claude/projects/${key}/memory/MEMORY.md`, body: indexText,
+      label, type: 'project', file: `${shown}/MEMORY.md`, body: indexText, lines: lineCount(indexText),
       mtime: indexText ? mtime(indexPath) : 0, desc: `Memory index for ${label}`,
     });
     g.link('hub:memory', projId);
-    if (indexText) g.register(projId, { path: indexPath, text: indexText, dir: memDir });
+    if (indexText) g.register(projId, { path: indexPath, text: indexText, dir: memDir, scope: dir });
 
     for (const f of files.filter((f) => f !== 'MEMORY.md')) {
       const path = join(memDir, f);
@@ -82,10 +127,10 @@ function scanMemory(g, ctx) {
       const slug = meta.name || f.replace(/\.md$/, '');
       const id = g.addNode(`memory:${key}/${slug}`, {
         label: titles.get(f) || titleCase(slug), type: 'memory', sub: meta.metadata?.type || meta.type || undefined,
-        project: label, file: `~/.claude/projects/${key}/memory/${f}`, body, mtime: mtime(path), desc: meta.description,
+        project: label, file: `${shown}/${f}`, body, mtime: modifiedAt(meta, path), desc: meta.description,
       });
       g.link(projId, id);
-      g.register(id, { path, slugs: [slug, f.replace(/\.md$/, '')], text: body, dir: memDir });
+      g.register(id, { path, slugs: [slug, f.replace(/\.md$/, '')], text: body, dir: memDir, scope: dir });
     }
   }
 }
@@ -105,8 +150,44 @@ function scanNotes(g, ctx) {
     });
     g.register(id, { path, slugs: [f.replace(/\.md$/, '')], text, dir });
   }
-  for (const n of g.nodes.values()) if (n.type === 'note' && n.id !== 'note:index') g.link(hasIndex ? 'note:index' : 'hub:notes', n.id);
+  for (const n of [...g.nodes.values()]) if (n.type === 'note' && n.id !== 'note:index') g.link(hasIndex ? 'note:index' : 'hub:notes', n.id);
   g.link('hub:notes', 'note:index');
+  scanDocFolders(g, ctx, dir, { hub: 'hub:notes', type: 'note', prefix: 'note', group: 'notes' });
+}
+
+// Subfolders of notes/ and reference/ become a group with a node per file. A big reference folder (an installed pack
+// of rules, say) becomes a single node listing its files, so it doesn't drown out what you wrote yourself.
+const PACK_SIZE = 25;
+function scanDocFolders(g, ctx, root, { hub, type, prefix, group }) {
+  for (const folder of ls(root).filter((d) => !d.startsWith('.') && isDir(join(root, d)))) {
+    const files = markdownFiles(join(root, folder), `${folder}/`);
+    if (!files.length) continue;
+    const label = titleCase(folder);
+    if (type === 'reference' && files.length > PACK_SIZE) {
+      const path = join(root, folder);
+      const newest = Math.max(...files.map((f) => mtime(f.path)));
+      const shown = files.slice(0, 200).map((f) => `- ${f.rel.slice(folder.length + 1)}`).join('\n');
+      const id = g.addNode(`${prefix}:${folder}/`, {
+        label, type, sub: `pack of ${files.length}`, file: tilde(ctx, path), mtime: newest,
+        desc: `A folder of ${files.length} documents, shown as one`, body: `# ${label}\n\n${shown}\n`,
+      });
+      g.link(hub, id);
+      g.register(id, { slugs: [folder] });
+      for (const f of files) g.register(id, { path: f.path, slugs: [basename(f.path, '.md')] }); // links to a file in it lead here
+      continue;
+    }
+    const parent = files.length === 1 ? hub : addGroup(g, hub.slice(4), `${group}-${folder}`, label, `Documents in ${type === 'note' ? 'notes' : 'reference'}/${folder}`);
+    for (const { path, rel } of files) {
+      const text = read(path);
+      const { meta, body } = frontmatter(text);
+      const slug = basename(path, '.md');
+      const id = g.addNode(`${prefix}:${rel.replace(/\.md$/, '')}`, {
+        label: firstHeading(body) || titleCase(slug), type, sub: folder, file: tilde(ctx, path), body, mtime: modifiedAt(meta, path), desc: meta.description,
+      });
+      g.link(parent, id);
+      g.register(id, { path, slugs: [slug], text: body, dir: dirname(path) });
+    }
+  }
 }
 
 // ---------- skills: local (on), skills-disabled (parked) and claude.ai-synced ----------
@@ -119,8 +200,12 @@ function addGroup(g, hub, key, label, desc) {
 function addSkill(g, ctx, group, { name, path, active, sub, desc }) {
   const exists = Boolean(path) && existsSync(path);
   const { meta, body } = frontmatter(exists ? read(path) : '');
+  // `skillOverrides` in settings.json (the /skills menu) can switch a skill off or hide it from Claude.
+  const override = objectOr(ctx.settings.skillOverrides)[meta.name || name] ?? objectOr(ctx.settings.skillOverrides)[name];
+  if (override === 'off') active = false;
   const id = g.addNode(`skill:${meta.name || name}`, {
     label: meta.name || name, type: 'skill', sub, active, model: meta.model,
+    manual: meta['disable-model-invocation'] === 'true' || override === 'user-invocable-only' || undefined, // you can run it, Claude isn't told about it
     file: exists ? tilde(ctx, path) : undefined, body: body || desc || '', mtime: exists ? mtime(path) : undefined,
     desc: meta.description || desc,
   });
@@ -196,19 +281,32 @@ function scanMods(g, ctx) {
     }
   }
 
-  const enabled = Object.entries(objectOr(ctx.settings.enabledPlugins));
-  if (enabled.length) {
+  // Plugins synced from the claude.ai account (`name@synced`) have no install record: plugins/synced/<bucket>/<name>/.
+  // They are on unless settings say false, so ones without an entry are added here.
+  const syncedRoots = new Map(ls(join(pluginsDir, 'synced')).filter((b) => !b.startsWith('.'))
+    .flatMap((b) => ls(join(pluginsDir, 'synced', b)).map((d) => [d, join(pluginsDir, 'synced', b, d)]))
+    .filter(([, root]) => existsSync(join(root, '.claude-plugin', 'plugin.json'))));
+  const enabled = new Map(Object.entries(objectOr(ctx.settings.enabledPlugins)));
+  for (const [name, root] of syncedRoots) {
+    if (!enabled.has(`${name}@synced`)) enabled.set(`${name}@synced`, objectOr(readJson(join(root, '.claude-plugin', 'plugin.json'))).defaultEnabled !== false);
+  }
+  if (enabled.size) {
     const installed = objectOr(objectOr(readJson(join(pluginsDir, 'installed_plugins.json'))).plugins);
-    const group = addGroup(g, 'mod', 'mods-plugins', 'Marketplace plugins', 'Installed from plugin marketplaces');
+    const isSynced = (key) => key.endsWith('@synced');
+    const keys = [...enabled.keys()];
+    const market = keys.some((k) => !isSynced(k)) && addGroup(g, 'mod', 'mods-plugins', 'Marketplace plugins', 'Installed from plugin marketplaces');
+    const cloud = keys.some(isSynced) && addGroup(g, 'mod', 'mods-cloud', 'claude.ai plugins', 'Synced from the claude.ai account');
     for (const [key, isOn] of enabled) {
       const [name, marketplace = 'a marketplace'] = key.split('@');
-      const root = installed[key]?.[0]?.installPath;
+      const synced = isSynced(key), group = synced ? cloud : market;
+      const origin = synced ? 'From your claude.ai account.' : `From the \`${marketplace}\` marketplace.`;
+      const root = synced ? syncedRoots.get(name) : installed[key]?.[0]?.installPath;
       const manifest = root ? readJson(join(root, '.claude-plugin', 'plugin.json')) : {};
       const readme = root ? join(root, 'README.md') : '';
       const id = g.addNode(`mod:${name}`, {
-        label: titleCase(name), type: 'mod', sub: 'plugin', active: isOn === true, version: manifest.version || installed[key]?.[0]?.version,
-        desc: manifest.description || `Plugin from ${marketplace}`,
-        body: readme && existsSync(readme) ? read(readme) : `# ${titleCase(name)}\n\nFrom the \`${marketplace}\` marketplace.\n\n${manifest.description || ''}`,
+        label: titleCase(name), type: 'mod', sub: synced ? 'claude.ai' : 'plugin', active: isOn === true, version: manifest.version || installed[key]?.[0]?.version,
+        desc: manifest.description || (synced ? 'Plugin from your claude.ai account' : `Plugin from ${marketplace}`),
+        body: readme && existsSync(readme) ? read(readme) : `# ${titleCase(name)}\n\n${origin}\n\n${manifest.description || ''}`,
         mtime: Date.parse(installed[key]?.[0]?.lastUpdated || '') || undefined,
       });
       g.link(group, id);
@@ -219,29 +317,62 @@ function scanMods(g, ctx) {
 }
 
 // ---------- agents/**/*.md: sub-agents ----------
-// Claude Code loads agents from every subfolder, and any .md there that starts with `---` frontmatter
-// counts as one. Kit files (READMEs, templates) without leading frontmatter are skipped, like Claude Code does.
-function agentFiles(dir, rel = '', depth = 0) {
+/** Every .md under a folder and its subfolders, as { path, rel, folder }. */
+function markdownFiles(dir, rel = '', depth = 0) {
   const out = [];
   for (const f of ls(dir)) {
     if (f.startsWith('.') || f === 'node_modules') continue;
     const path = join(dir, f);
-    if (isDir(path)) { if (depth < 6) out.push(...agentFiles(path, `${rel}${f}/`, depth + 1)); }
-    else if (f.endsWith('.md')) out.push({ path, rel: rel + f, folder: rel.replace(/\/$/, '') });
+    if (isDir(path)) { if (depth < 6) out.push(...markdownFiles(path, `${rel}${f}/`, depth + 1)); }
+    else if (f.endsWith('.md') && existsSync(path)) out.push({ path, rel: rel + f, folder: rel.replace(/\/$/, '') });
   }
   return out;
 }
+
+/** A short tools line: "Read, Bash, playwright (3)" or "All tools except Write". MCP tools are counted per server. */
+export function agentTools(meta) {
+  const denied = toolList(meta.disallowedTools);
+  return (toolList(meta.tools) || 'All tools') + (denied ? ` except ${denied}` : '');
+}
+function toolList(value) {
+  const names = (typeof value === 'string' ? value : '').replace(/^\[|\]$/g, '').split(',').map((t) => t.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
+  const servers = new Map(), out = [];
+  for (const t of names) {
+    const server = t.match(/^mcp__(.+?)__/)?.[1] ?? t.match(/^mcp__(.+)$/)?.[1];
+    if (server) servers.set(server, (servers.get(server) || 0) + 1);
+    else out.push(t);
+  }
+  for (const [server, n] of servers) out.push(`${server} (${n})`);
+  return out.join(', ');
+}
+
+// Your own agents plus the ones plugins bring. Claude Code loads agents from every subfolder, and any .md there that
+// starts with `---` frontmatter counts as one; kit files (READMEs, templates) without it are skipped, like Claude Code does.
 function scanAgents(g, ctx) {
-  for (const { path, rel, folder } of agentFiles(join(ctx.claude, 'agents'))) {
-    const text = read(path).replace(/^﻿/, '');
-    if (!text.startsWith('---')) continue;
-    const { meta, body } = frontmatter(text);
-    const name = meta.name || rel.split('/').pop().replace(/\.md$/, '');
-    const id = g.addNode(`agent:${name}`, {
-      label: name, type: 'agent', sub: folder || undefined, file: `~/.claude/agents/${rel}`, body, mtime: mtime(path), desc: meta.description, model: meta.model, active: true,
-    });
-    g.link('hub:agent', id);
-    g.register(id, { path, slugs: [name] });
+  const subDefault = objectOr(ctx.settings.env).CLAUDE_CODE_SUBAGENT_MODEL; // used by agents that name no model
+  const sources = [{ root: join(ctx.claude, 'agents') }, ...ctx.modRoots.map((mod) => ({ root: join(mod.root, 'agents'), mod }))]
+    .map((s) => ({ ...s, files: markdownFiles(s.root).map((f) => ({ ...f, text: read(f.path) })).filter((f) => f.text.startsWith('---')) }))
+    .filter((s) => s.files.length);
+  const groups = {};
+  if (sources.some((s) => s.mod)) {
+    if (sources.some((s) => !s.mod)) groups.you = addGroup(g, 'agent', 'agents-yours', 'Your agents', 'Agents in ~/.claude/agents');
+    groups.mod = addGroup(g, 'agent', 'agents-plugins', 'Plugin agents', 'Agents that installed mods and plugins bring');
+  }
+  for (const { mod, files } of sources) {
+    for (const { path, rel, folder, text } of files) {
+      const { meta, body } = frontmatter(text);
+      const own = meta.name || basename(path, '.md');
+      const name = mod ? [mod.slug, ...folder.split('/').filter(Boolean), own].join(':') : own; // the name Claude Code calls a plugin's agent by
+      const inClaude = normalizePath(path).startsWith(`${normalizePath(ctx.claude)}/`);
+      const id = g.addNode(`agent:${name}`, {
+        label: name, type: 'agent', sub: folder || undefined, from: mod ? `${mod.label} mod` : undefined, file: inClaude ? tilde(ctx, path) : undefined,
+        body, mtime: mtime(path), desc: meta.description, model: meta.model || subDefault, effort: meta.effort, tools: agentTools(meta),
+        active: mod ? mod.active : true,
+      });
+      g.link(groups[mod ? 'mod' : 'you'] || 'hub:agent', id);
+      if (mod) g.link(mod.id, id, 'link');
+      g.register(id, { path, slugs: [name, ...(mod ? [] : [own])] });
+    }
   }
 }
 
@@ -338,25 +469,12 @@ function scriptSummary(text) {
   return text1.split(/(?<=\.)\s/)[0].slice(0, 200) || undefined;
 }
 
-/** Project folders Claude Code has worked in, read from the `cwd` near the top of each project's newest session log. */
+/** Project folders Claude Code has worked in that still exist. */
 function projectFolders(ctx) {
-  const root = join(ctx.claude, 'projects'), out = new Map();
-  for (const key of ls(root)) {
-    const logs = ls(join(root, key)).filter((f) => f.endsWith('.jsonl')).map((f) => join(root, key, f));
-    if (!logs.length) continue;
-    const newest = logs.reduce((a, b) => (mtime(a) >= mtime(b) ? a : b));
-    let head = '';
-    try {
-      const fd = openSync(newest, 'r'), buf = Buffer.alloc(65536);
-      head = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
-      closeSync(fd);
-    } catch { continue; }
-    const m = head.match(/"cwd":"((?:[^"\\]|\\.)*)"/);
-    if (!m) continue;
-    let dir; try { dir = JSON.parse(`"${m[1]}"`); } catch { continue; }
-    if (normalizePath(dir) === normalizePath(ctx.home) || !isDir(dir) || out.has(normalizePath(dir))) continue;
-    const shortKey = key.replace(new RegExp(`^[a-z]--Users-${escapeRegExp(ctx.userName)}(-|$)`, 'i'), '');
-    out.set(normalizePath(dir), { dir, label: projectLabel(shortKey), slug: shortKey });
+  const out = new Map();
+  for (const { cwd, key, label } of ctx.projects) {
+    if (!cwd || normalizePath(cwd) === normalizePath(ctx.home) || !isDir(cwd) || out.has(normalizePath(cwd))) continue;
+    out.set(normalizePath(cwd), { dir: cwd, label, slug: key });
   }
   return [...out.values()];
 }
@@ -442,6 +560,7 @@ function scanReference(g, ctx) {
     g.link('hub:reference', id);
     g.register(id, { path, slugs: [slug], text, dir: dirname(path) });
   }
+  scanDocFolders(g, ctx, join(ctx.claude, 'reference'), { hub: 'hub:reference', type: 'reference', prefix: 'ref', group: 'reference' });
 }
 
 // ---------- models: Claude families plus other popular models ----------
@@ -452,6 +571,7 @@ function scanReference(g, ctx) {
 function scanModels(g, ctx) {
   const uses = new Map(MODEL_CATALOG.map((m) => [m.id, { users: [], mentions: [], hub: [] }]));
   const def = modelFamily(ctx.settings.model);
+  const subDef = modelFamily(objectOr(ctx.settings.env).CLAUDE_CODE_SUBAGENT_MODEL); // for sub-agents that name no model
   for (const n of g.nodes.values()) {
     if ((n.type === 'agent' || n.type === 'skill') && n.model) {
       const fam = modelFamily(n.model);
@@ -470,15 +590,16 @@ function scanModels(g, ctx) {
   const count = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
   for (const { id: key, label, maker } of MODEL_CATALOG) {
     const { users, mentions, hub } = uses.get(key);
-    const isDefault = def === key;
-    const active = isDefault || users.length > 0 || mentions.length > 0 || hub.length > 0;
+    const isDefault = def === key, isSubDefault = subDef === key;
+    const active = isDefault || isSubDefault || users.length > 0 || mentions.length > 0 || hub.length > 0;
     const agents = users.filter((n) => n.type === 'agent').length, skills = users.filter((n) => n.type === 'skill').length;
-    const parts = [isDefault ? 'Default model' : '', agents ? `runs ${count(agents, 'agent')}` : '', skills ? `runs ${count(skills, 'skill')}` : '',
+    const parts = [isDefault ? 'Default model' : '', isSubDefault ? 'sub-agent default' : '', agents ? `runs ${count(agents, 'agent')}` : '', skills ? `runs ${count(skills, 'skill')}` : '',
       hub.length ? 'on the FreeLLMAPI hub' : ''].filter(Boolean);
-    const desc = parts.length ? parts.join(' · ').replace(/^r/, 'R').replace(/^o/, 'O')
+    const desc = parts.length ? parts.join(' · ').replace(/^[a-z]/, (c) => c.toUpperCase())
       : mentions.length ? `Named in ${count(mentions.length, 'document')}` : `${maker} model · not used yet`;
     const body = [`# ${label}`, '', `Made by ${maker}.\n`,
       isDefault ? 'The default model for every session (`model` in settings.json).\n' : '',
+      isSubDefault ? 'The model for sub-agents that name none (`CLAUDE_CODE_SUBAGENT_MODEL` in settings.json).\n' : '',
       users.length ? `## Used by\n\n${users.map((n) => `- ${n.label} (${n.type})`).join('\n')}\n` : '',
       hub.length ? `## FreeLLMAPI hub\n\n${hub.map((h) => `- ${h}`).join('\n')}\n` : '',
       mentions.length ? `Named in ${count(mentions.length, 'document')} (instructions, memories, notes or reference).` : '',

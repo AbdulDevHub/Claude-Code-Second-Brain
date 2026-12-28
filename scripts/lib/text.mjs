@@ -13,11 +13,13 @@ export function readJson(path, fallback = {}) {
 /** A JSON object, or {} for null, arrays and other values that valid-but-odd files can hold. */
 export const objectOr = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-/** Lists a directory, or returns [] when it does not exist. */
-export const ls = (path) => (existsSync(path) ? readdirSync(path) : []);
+/** Lists a directory, or returns [] when it does not exist or is a file. */
+export const ls = (path) => (isDir(path) ? readdirSync(path) : []);
 
 export const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
 export const mtime = (path) => statSync(path).mtimeMs;
+/** When a memory was last written: the `modified` date Claude Code keeps in its frontmatter, or the file's own date. */
+export const modifiedAt = (meta, path) => Date.parse(meta.metadata?.modified || meta.modified || '') || mtime(path);
 export const titleCase = (s) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 /** Claude model families, newest naming first. */
 export const MODEL_FAMILIES = ['fable', 'opus', 'sonnet', 'haiku'];
@@ -53,30 +55,45 @@ export const MODEL_CATALOG = [
 ];
 /** Catalog entry a model id or name belongs to ("qwen3.8-27b" → Qwen), or undefined. */
 export const catalogModel = (value) => MODEL_CATALOG.find((m) => m.match.test(String(value ?? '')) || String(value ?? '').toLowerCase().includes(m.id));
-export const escapeRegExp =(s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** How Claude Code turns a folder path into a name under ~/.claude/projects: every other character becomes "-". */
+export const encodePath = (path) => path.replace(/[^A-Za-z0-9]/g, '-');
+export const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** First `# Heading` of a markdown document, without a trailing "(...)" aside. */
 export const firstHeading = (text) => text.match(/^# (.+)/m)?.[1].replace(/\s*\(.*\)$/, '').trim();
 
+/** The `- item` lines under a bare `key:`, from line `from`. A `- name:` item (an inline MCP server) gives its name. */
+function listItems(lines, from) {
+  const items = [];
+  let depth = null;
+  for (let i = from; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*)- +(.*)$/);
+    if (m && (depth === null || m[1].length === depth)) { depth = m[1].length; items.push(m[2].replace(/:(\s.*)?$/, '').replace(/^(["'])(.*)\1$/, '$2').trim()); }
+    else if (/^\S/.test(lines[i])) break;
+  }
+  return items.filter(Boolean);
+}
+
 /**
- * Minimal YAML frontmatter parser: top-level `key: value`, one level of nesting
- * (`metadata:` + indented keys) and folded/literal block scalars (`>` / `|`).
+ * Minimal YAML frontmatter parser: top-level `key: value`, one level of nesting (`metadata:` + indented keys),
+ * block lists (`tools:` + `- item` lines, joined with ", ") and folded/literal block scalars (`>` / `|`).
+ * Deeper nesting is skipped, so a key inside an inline MCP server can't pass for one of the file's own.
  */
 export function frontmatter(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
   if (!m) return { meta: {}, body: text };
   const meta = {};
-  let parent = null;
+  let parent = null, depth = 0;
   const lines = m[1].split('\n');
   for (const [i, line] of lines.entries()) {
     const kv = line.match(/^(\s*)([\w-]+):\s*(.*)$/);
     if (!kv) continue;
     const [, indent, key, raw] = kv;
-    const val = raw.replace(/^["']|["']$/g, '');
-    if (indent && parent) meta[parent][key] = val;
+    const val = raw.replace(/^(["'])(.*)\1$/, '$2');
+    if (indent) { if (parent && indent.length === depth) meta[parent][key] = val; continue; }
     // A bare `key:` is a parent only when indented keys follow; otherwise it is an empty value.
-    else if (!raw && /^\s+[\w-]+:/.test(lines[i + 1] ?? '')) { parent = key; meta[key] = {}; }
-    else { parent = null; meta[key] = val; }
+    else if (!raw && /^\s+[\w-]+:/.test(lines[i + 1] ?? '')) { parent = key; depth = lines[i + 1].match(/^\s+/)[0].length; meta[key] = {}; }
+    else { parent = null; meta[key] = raw ? val : listItems(lines, i + 1).join(', '); }
   }
   for (const [key, val] of Object.entries(meta)) {
     if (!['>', '|', '>-', '|-'].includes(val)) continue;

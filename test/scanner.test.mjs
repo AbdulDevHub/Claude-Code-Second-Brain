@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { frontmatter, firstHeading, modelFamily, catalogModel, MODEL_CATALOG } from '../scripts/lib/text.mjs';
 import { createRedactor } from '../scripts/lib/redact.mjs';
 import { BrainGraph, mentionPattern } from '../scripts/lib/graph.mjs';
-import { mcpEndpoint, projectLabel, splitPluginDirs, hookScript } from '../scripts/lib/sources.mjs';
+import { mcpEndpoint, projectLabel, splitPluginDirs, hookScript, agentTools } from '../scripts/lib/sources.mjs';
 import { build } from '../scripts/build.mjs';
 
 const DEMO_HOME = fileURLToPath(new URL('../demo/ada', import.meta.url));
@@ -87,6 +87,9 @@ test('project labels drop container folders', () => {
   assert.equal(projectLabel('OneDrive-Documents-CSC384-A2'), 'CSC384 A2');
   assert.equal(projectLabel('Downloads-Coding-Projects-Filmverse'), 'Filmverse');
   assert.equal(projectLabel('AppData-Roaming-Claude-scratch-x'), 'Scratch Session');
+  assert.equal(projectLabel('-claude-tools'), 'claude tools', 'a dot folder leaves no leading space');
+  assert.deepEqual(['Downloads-Code-Work', 'Downloads-Code-Work-Shop'].map((k) => projectLabel(k, ['Downloads-Code-Work'])), ['Code Work', 'Shop'], 'a folder of projects keeps its own name and leaves theirs');
+  assert.deepEqual(['Shop', 'Shop-web', 'Shop-old'].map((k) => projectLabel(k)), ['Shop', 'Shop web', 'Shop old'], 'names that only look nested stay whole');
 });
 
 test('demo build: counts active and parked tools, links documents, leaks nothing', () => {
@@ -192,7 +195,7 @@ test('agents in subfolders load like Claude Code loads them; kit files without f
   assert.equal(designer?.sub, 'design');
   assert.equal(designer.file, '~/.claude/agents/design/designer.md');
   assert.ok(!agents.some((n) => /README/i.test(n.id)), 'kit README is not an agent');
-  assert.equal(agents.length, 3);
+  assert.equal(agents.length, 4, '3 of yours + 1 from the Focus Mode mod');
 });
 
 test('model families: aliases, full ids and inherit', () => {
@@ -252,4 +255,131 @@ test('odd but valid files never crash the build', () => {
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+/** Builds a throwaway home folder from { "path under it": text } and returns the parsed brain. */
+function buildHome(files, prefix = 'brain-') {
+  const home = mkdtempSync(join(tmpdir(), prefix));
+  try {
+    for (const [rel, text] of Object.entries({ '.claude/CLAUDE.md': '# Me', ...files })) {
+      mkdirSync(dirname(join(home, rel)), { recursive: true });
+      writeFileSync(join(home, rel), typeof text === 'function' ? text(home) : text);
+    }
+    return JSON.parse(build({ home }).json);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+}
+const memory = (name, body, extra = '') => `---\nname: ${name}\ndescription: d\nmetadata:\n  type: project\n${extra}---\n\n${body}`;
+
+test('frontmatter: lists are joined, and keys nested deeper never replace the file\'s own', () => {
+  const { meta } = frontmatter('---\nname: painter\ntools:\n  - Read\n  - "Bash"\nmetadata:\n  kind: tool\n  extra:\n    kind: deep\nmcpServers:\n  - studio:\n      type: stdio\n      name: other\n      model: gpt\nmodel: opus\ndescription: Says "go"\n---\n');
+  assert.equal(meta.name, 'painter');
+  assert.equal(meta.model, 'opus');
+  assert.equal(meta.tools, 'Read, Bash');
+  assert.equal(meta.mcpServers, 'studio');
+  assert.equal(meta.type, undefined);
+  assert.equal(meta.metadata.kind, 'tool');
+  assert.equal(meta.description, 'Says "go"', 'only a matching pair of quotes is dropped');
+});
+
+test('[[links]] stay inside their own project when two projects have a memory with the same name', () => {
+  const p = (key) => `.claude/projects/C--x-${key}/memory`;
+  const { links } = buildHome({
+    [`${p('one')}/plan.md`]: memory('plan', 'See [[rules]].'), [`${p('one')}/rules.md`]: memory('rules', 'one'),
+    [`${p('two')}/plan.md`]: memory('plan', 'See [[rules]].'), [`${p('two')}/rules.md`]: memory('rules', 'two'),
+  });
+  const wiki = links.filter((l) => l.kind === 'wikilink').map((l) => `${l.source} ${l.target}`).sort();
+  assert.deepEqual(wiki, ['memory:C--x-one/plan memory:C--x-one/rules', 'memory:C--x-two/plan memory:C--x-two/rules']);
+});
+
+test('memories are dated by the time Claude wrote them, when their frontmatter says so', () => {
+  const { nodes } = buildHome({
+    '.claude/projects/p/memory/a.md': memory('a', 'x', '  modified: 2026-01-02T03:04:05.000Z\n'),
+    '.claude/projects/p/memory/b.md': memory('b', 'x', '  modified: soon\n'),
+  });
+  const at = (id) => nodes.find((n) => n.id === id).mtime;
+  assert.equal(at('memory:p/a'), Date.UTC(2026, 0, 2, 3, 4, 5));
+  assert.ok(Date.now() - at('memory:p/b') < 60_000, 'a date that makes no sense falls back to the file');
+});
+
+test('project names come from the session folder when there is one', () => {
+  const { nodes } = buildHome({
+    '.claude/projects/D--Work-Code-Photo-Wall/memory/a.md': memory('a', 'x'),
+    '.claude/projects/D--Work-Code-Photo-Wall/s.jsonl': JSON.stringify({ cwd: 'D:\\Work\\Code\\Photo-Wall\\src' }),
+    '.claude/projects/D--Work-Code/memory/a.md': memory('a', 'x'),
+    '.claude/projects/D--Work-Code-Old-Shop/memory/a.md': memory('a', 'x'), // its logs are gone, but Photo-Wall shows D:/Work/Code holds projects
+  });
+  assert.deepEqual(nodes.filter((n) => n.type === 'project').map((n) => n.label).sort(), ['D Work Code', 'Old Shop', 'Photo Wall']);
+});
+
+test('subfolders of notes and reference: small ones become a group, a big pack becomes one node', () => {
+  const pack = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`.claude/reference/pack/rule-${i}.md`, `# Rule ${i}`]));
+  const { nodes, links, health } = buildHome({
+    '.claude/notes/videos/one.md': '# One\nSee [[rule]] and [[rule-7]].', '.claude/notes/videos/deep/two.md': '# Two', '.claude/notes/solo/three.md': '# Three',
+    '.claude/reference/rule.md': '# Rule\n[first](pack/rule-0.md)', ...pack,
+  });
+  const has = (a, b) => links.some((l) => l.source === a && l.target === b);
+  assert.ok(has('hub:notes', 'group:notes-videos') && has('group:notes-videos', 'note:videos/one') && has('group:notes-videos', 'note:videos/deep/two'));
+  assert.ok(has('hub:notes', 'note:solo/three'), 'a single file needs no group');
+  assert.deepEqual(nodes.filter((n) => n.id.startsWith('ref:')).map((n) => n.id).sort(), ['ref:pack/', 'ref:rule']);
+  assert.ok(has('ref:rule', 'ref:pack/'), 'a link to a file in the pack leads to the pack');
+  assert.ok(!health.some((h) => h.kind === 'missing-link'));
+  const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`.claude/notes/study/n-${i}.md`, `# Note ${i}\nNext: [[n-${(i + 1) % 30}]]`]));
+  const own = buildHome(many);
+  assert.equal(own.stats.notes, 30, 'your own notes are never folded into one');
+  assert.ok(!own.health.some((h) => h.kind === 'missing-link'));
+});
+
+test('stray files where folders are expected never stop the build', () => {
+  const { nodes } = buildHome({
+    '.claude/plugins/synced/desktop.ini': 'x', '.claude/plugins/kit/.claude-plugin/plugin.json': '{"name":"kit"}', '.claude/plugins/kit/agents': 'not a folder', '.claude/projects/notes.txt': 'x',
+  });
+  assert.ok(nodes.some((n) => n.id === 'mod:kit'));
+});
+
+test('agents from plugins appear under the plugin\'s name, on or off with it', () => {
+  const plugin = (root, name) => ({
+    [`${root}/.claude-plugin/plugin.json`]: JSON.stringify({ name }),
+    [`${root}/agents/scout.md`]: '---\nname: scout\ndescription: d\ntools: Read, mcp__web__get, mcp__web__find\neffort: low\n---\nLook.',
+  });
+  const { nodes, links, stats } = buildHome({
+    '.claude/agents/scout.md': '---\nname: scout\ndescription: mine\nmodel: opus\n---\nMine.',
+    '.claude/settings.json': JSON.stringify({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }, enabledPlugins: { 'kit@synced': false } }),
+    '.claude/plugins/synced/bucket/live/agents/review/sec.md': '---\nname: sec\ndescription: d\nmodel: haiku\n---\nCheck.',
+    ...plugin('.claude/plugins/synced/bucket/kit', 'kit'), ...plugin('.claude/plugins/synced/bucket/live', 'live'),
+  });
+  const agent = (id) => nodes.find((n) => n.id === `agent:${id}`);
+  assert.deepEqual(stats.agents, { total: 4, active: 3 });
+  assert.equal(agent('live:review:sec').label, 'live:review:sec', 'a subfolder is part of a plugin agent\'s name');
+  assert.equal(agent('scout').desc, 'mine');
+  assert.equal(agent('kit:scout').active, false, 'switched off in enabledPlugins');
+  assert.equal(agent('live:scout').active, true, 'a synced plugin is on unless settings say otherwise');
+  assert.equal(agent('live:scout').model, 'sonnet', 'no model of its own, so the sub-agent default runs it');
+  assert.equal(agent('live:scout').effort, 'low');
+  assert.equal(agent('live:scout').tools, 'Read, web (2)');
+  assert.ok(links.some((l) => l.source === 'mod:live' && l.target === 'agent:live:scout'));
+  assert.match(nodes.find((n) => n.id === 'model:sonnet').desc, /^Sub-agent default · runs 2 agents/);
+});
+
+test('agent tools: no list means every tool', () => {
+  assert.equal(agentTools({}), 'All tools');
+  assert.equal(agentTools({ tools: 'Read,  Bash' }), 'Read, Bash');
+  assert.equal(agentTools({ tools: '[Read, "mcp__web__get", Bash]' }), 'Read, Bash, web (1)');
+  assert.equal(agentTools({ disallowedTools: 'Write, Edit' }), 'All tools except Write, Edit');
+});
+
+test('skillOverrides: "off" parks a skill, and a skill only you can start is marked', () => {
+  const skill = (extra = '') => `---\ndescription: d\n${extra}---\nBody`;
+  const { nodes } = buildHome({
+    '.claude/settings.json': JSON.stringify({ skillOverrides: { a: 'off', b: 'user-invocable-only' } }),
+    '.claude/skills/a/SKILL.md': skill(), '.claude/skills/b/SKILL.md': skill(), '.claude/skills/c/SKILL.md': skill('disable-model-invocation: true\n'), '.claude/skills/d/SKILL.md': skill(),
+  });
+  const s = (id) => nodes.find((n) => n.id === `skill:${id}`);
+  assert.deepEqual(['a', 'b', 'c', 'd'].map((id) => [s(id).active, s(id).manual]), [[false, undefined], [true, true], [true, true], [true, undefined]]);
+});
+
+test('project folder names lose the home part on Windows, macOS and Linux', () => {
+  const { redact } = createRedactor('ada.l');
+  assert.equal(redact('C--Users-ada-l-Code-shop'), 'Code-shop');
+  assert.equal(redact('-Users-ada-l-Code-shop'), 'Code-shop');
+  assert.equal(redact('-home-ada-l-shop'), 'shop');
 });
