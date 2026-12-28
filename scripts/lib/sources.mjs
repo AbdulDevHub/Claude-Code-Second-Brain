@@ -173,7 +173,7 @@ function scanDocFolders(g, ctx, root, { hub, type, prefix, group }) {
       });
       g.link(hub, id);
       g.register(id, { slugs: [folder], weak: true });
-      for (const f of files) g.register(id, { path: f.path, slugs: [basename(f.path, '.md')], weak: true }); // links to a file in it lead here
+      for (const f of files) g.register(id, { path: f.path, slugs: [basename(f.path, '.md'), f.rel.replace(/\.md$/, '')], weak: true }); // links to a file in it lead here
       continue;
     }
     const parent = files.length === 1 ? hub : addGroup(g, hub.slice(4), `${group}-${folder}`, label, `Documents in ${type === 'note' ? 'notes' : 'reference'}/${folder}`);
@@ -185,7 +185,7 @@ function scanDocFolders(g, ctx, root, { hub, type, prefix, group }) {
         label: firstHeading(body) || titleCase(slug), type, sub: folder, file: tilde(ctx, path), body, mtime: modifiedAt(meta, path), desc: meta.description,
       });
       g.link(parent, id);
-      g.register(id, { path, slugs: [slug], text: body, dir: dirname(path) });
+      g.register(id, { path, slugs: [slug, rel.replace(/\.md$/, '')], text: body, dir: dirname(path) }); // [[plan]] or [[folder/plan]]
     }
   }
 }
@@ -211,9 +211,11 @@ function addSkill(g, ctx, group, { name, path, active, sub, desc }) {
   });
   g.link(group, id);
   g.register(id, { slugs: [name] });
+  return id;
 }
 
 function scanSkills(g, ctx) {
+  ctx.skillDocs = []; // { id, text } of your own switched-on skills, for scanModels
   const sets = [
     { dir: join(ctx.claude, 'skills'), key: 'skills-local', label: 'Local skills', active: true, desc: 'Skills loaded into every session' },
     { dir: join(ctx.claude, 'skills-disabled'), key: 'skills-parked', label: 'Parked skills', active: false, desc: 'Installed but switched off in Toolbox' },
@@ -223,7 +225,8 @@ function scanSkills(g, ctx) {
     if (!names.length) continue;
     const group = addGroup(g, 'skill', set.key, set.label, set.desc);
     for (const d of names) {
-      addSkill(g, ctx, group, { name: d, path: join(set.dir, d, 'SKILL.md'), active: set.active, sub: set.active ? 'local' : 'parked' });
+      const id = addSkill(g, ctx, group, { name: d, path: join(set.dir, d, 'SKILL.md'), active: set.active, sub: set.active ? 'local' : 'parked' });
+      if (g.nodes.get(id).active !== false) ctx.skillDocs.push({ id, text: lsMarkdown(join(set.dir, d)).map((f) => read(join(set.dir, d, f))).join('\n') });
     }
   }
 
@@ -246,6 +249,23 @@ export function splitPluginDirs(raw) {
   if (typeof raw !== 'string') return [];
   const sep = raw.includes(';') || /(^|;)[A-Za-z]:[\\/]/.test(raw) ? ';' : ':';
   return raw.split(sep).map((p) => p.trim()).filter(Boolean);
+}
+
+/**
+ * Synced plugin folders as Map(name -> path). An updated plugin lands in `<name>~g<number>` and the old folder can
+ * stay behind, so that ending is dropped and the highest number wins (no ending counts as 0).
+ */
+function syncedPlugins(root) {
+  const newest = new Map();
+  for (const bucket of ls(root).filter((b) => !b.startsWith('.'))) {
+    for (const folder of ls(join(root, bucket))) {
+      const path = join(root, bucket, folder);
+      if (!existsSync(join(path, '.claude-plugin', 'plugin.json'))) continue;
+      const [, name, number = 0] = folder.match(/^(.+?)(?:~g(\d+))?$/);
+      if (!newest.has(name) || Number(number) > newest.get(name).number) newest.set(name, { path, number: Number(number) });
+    }
+  }
+  return new Map([...newest].map(([name, { path }]) => [name, path]));
 }
 
 // ---------- mods: local plugin folders + marketplace plugins ----------
@@ -283,9 +303,7 @@ function scanMods(g, ctx) {
 
   // Plugins synced from the claude.ai account (`name@synced`) have no install record: plugins/synced/<bucket>/<name>/.
   // They are on unless settings say false, so ones without an entry are added here.
-  const syncedRoots = new Map(ls(join(pluginsDir, 'synced')).filter((b) => !b.startsWith('.'))
-    .flatMap((b) => ls(join(pluginsDir, 'synced', b)).map((d) => [d, join(pluginsDir, 'synced', b, d)]))
-    .filter(([, root]) => existsSync(join(root, '.claude-plugin', 'plugin.json'))));
+  const syncedRoots = syncedPlugins(join(pluginsDir, 'synced'));
   const enabled = new Map(Object.entries(objectOr(ctx.settings.enabledPlugins)));
   for (const [name, root] of syncedRoots) {
     if (!enabled.has(`${name}@synced`)) enabled.set(`${name}@synced`, objectOr(readJson(join(root, '.claude-plugin', 'plugin.json'))).defaultEnabled !== false);
@@ -352,6 +370,7 @@ function toolList(value) {
 // starts with `---` frontmatter counts as one; kit files (READMEs, templates) without it are skipped, like Claude Code does.
 function scanAgents(g, ctx) {
   const subDefault = objectOr(ctx.settings.env).CLAUDE_CODE_SUBAGENT_MODEL; // used by agents that name no model
+  const subEffort = objectOr(ctx.settings.env).CLAUDE_CODE_SUBAGENT_EFFORT; // and by agents that name no effort
   const sources = [{ root: join(ctx.claude, 'agents') }, ...ctx.modRoots.map((mod) => ({ root: join(mod.root, 'agents'), mod }))]
     .map((s) => ({ ...s, files: markdownFiles(s.root).map((f) => ({ ...f, text: read(f.path) })).filter((f) => f.text.startsWith('---')) }))
     .filter((s) => s.files.length);
@@ -368,7 +387,7 @@ function scanAgents(g, ctx) {
       const inClaude = normalizePath(path).startsWith(`${normalizePath(ctx.claude)}/`);
       const id = g.addNode(`agent:${name}`, {
         label: name, type: 'agent', sub: folder || undefined, from: mod ? `${mod.label} mod` : undefined, file: inClaude ? tilde(ctx, path) : undefined,
-        body, mtime: mtime(path), desc: meta.description, model: meta.model || subDefault, defaultModel: !meta.model && subDefault ? true : undefined, effort: meta.effort, tools: agentTools(meta),
+        body, mtime: mtime(path), desc: meta.description, model: meta.model || subDefault, defaultModel: !meta.model && subDefault ? true : undefined, effort: meta.effort || subEffort, tools: agentTools(meta),
         active: mod ? mod.active : true,
       });
       g.link(groups[mod ? 'mod' : 'you'] || 'hub:agent', id);
@@ -568,7 +587,7 @@ function scanReference(g, ctx) {
 // ---------- models: Claude families plus other popular models ----------
 // Every model in MODEL_CATALOG gets a node. It is active when something names it: the default `model` in
 // settings.json, an agent's or skill's `model:` frontmatter, a mention in instructions, memories, notes or reference
-// ("Opus", "claude-haiku-4-5", "Gemini Flash"), or an alias in the free-helpers config (`helpers/config.json`, the
+// ("Opus", "claude-haiku-4-5", "Gemini Flash") or in the documents of a skill of your own that is on, or an alias in the free-helpers config (`helpers/config.json`, the
 // FreeLLMAPI hub; only its model names are read, never its key). Models nothing names stay inactive.
 function scanModels(g, ctx) {
   const uses = new Map(MODEL_CATALOG.map((m) => [m.id, { users: [], mentions: [], hub: [] }]));
@@ -584,6 +603,7 @@ function scanModels(g, ctx) {
     if (!MENTION_SOURCES.has(g.nodes.get(id)?.type)) continue;
     for (const m of MODEL_CATALOG) if (m.match.test(text)) uses.get(m.id).mentions.push(id);
   }
+  for (const { id, text } of ctx.skillDocs) for (const m of MODEL_CATALOG) if (m.match.test(text)) uses.get(m.id).mentions.push(id);
   const aliases = objectOr(objectOr(readJson(join(ctx.claude, 'helpers', 'config.json'))).aliases);
   for (const [alias, model] of Object.entries(aliases)) {
     const m = typeof model === 'string' && catalogModel(model);
@@ -604,7 +624,7 @@ function scanModels(g, ctx) {
       isSubDefault ? 'The model for sub-agents that name none (`CLAUDE_CODE_SUBAGENT_MODEL` in settings.json).\n' : '',
       users.length ? `## Used by\n\n${users.map((n) => `- ${n.label} (${n.type})`).join('\n')}\n` : '',
       hub.length ? `## FreeLLMAPI hub\n\n${hub.map((h) => `- ${h}`).join('\n')}\n` : '',
-      mentions.length ? `Named in ${count(mentions.length, 'document')} (instructions, memories, notes or reference).` : '',
+      mentions.length ? `Named in ${count(mentions.length, 'document')} (instructions, memories, notes, reference or your skills).` : '',
       active ? '' : 'Nothing in `~/.claude` names this model yet.',
     ].filter(Boolean).join('\n');
     const id = g.addNode(`model:${key}`, { label, type: 'model', sub: isDefault ? 'default' : maker, from: hub.length ? 'FreeLLMAPI' : undefined, active, desc, body });

@@ -223,6 +223,11 @@ test('model catalog: ids and names map to their entry', () => {
   assert.equal(catalogModel('nemotron-3-ultra-550b').id, 'nemotron');
   assert.equal(catalogModel('auto:smart'), undefined);
   assert.ok(MODEL_CATALOG.find((m) => m.id === 'gpt-luna').match.test('I use ChatGPT Luna'));
+  assert.equal(catalogModel('gpt-6-luna').id, 'gpt-luna');
+  assert.equal(catalogModel('gemini-helium-high').id, 'gemini-helium');
+  assert.equal(catalogModel('gemini-4-hydrogen').id, 'gemini-hydrogen');
+  const gpt = MODEL_CATALOG.find((m) => m.id === 'gpt').match;
+  assert.ok(!gpt.test('GPT-6 Luna') && !gpt.test('gpt-5.6-luna') && gpt.test('gpt-oss-20b, GPT-6.3 Astra'), 'Luna has its own entry');
   assert.ok(!MODEL_CATALOG.find((m) => m.id === 'llama').match.test('Ollama 0.3'), 'Ollama is not Llama');
 });
 
@@ -359,6 +364,11 @@ test('[[links]] pick your own file over one in a pack, and the neighbour over a 
   assert.deepEqual(from('note:x/README'), ['note:x/plan']);
 });
 
+test('a [[folder/note]] link finds the note in that folder', () => {
+  const { links } = buildHome({ '.claude/notes/a.md': '# A\n[[x/plan]]', '.claude/notes/x/plan.md': '# X', '.claude/notes/x/b.md': '# B', '.claude/notes/y/plan.md': '# Y' });
+  assert.deepEqual(links.filter((l) => l.kind === 'wikilink').map((l) => l.target), ['note:x/plan']);
+});
+
 test('stray files where folders are expected never stop the build', () => {
   const { nodes } = buildHome({
     '.claude/notes/folder.md/inner.txt': 'x', '.claude/projects/-Users-me-Code-app/memory/folder.md/inner.txt': 'x',
@@ -389,6 +399,32 @@ test('agents from plugins appear under the plugin\'s name, on or off with it', (
   assert.equal(agent('live:scout').tools, 'Read, web (2)');
   assert.ok(links.some((l) => l.source === 'mod:live' && l.target === 'agent:live:scout'));
   assert.match(nodes.find((n) => n.id === 'model:sonnet').desc, /^Sub-agent default · runs 2 agents/);
+});
+
+test('synced plugins: a ~g<number> folder is the plugin itself, newest folder only', () => {
+  const plugin = (folder, version) => ({
+    [`.claude/plugins/synced/bucket/${folder}/.claude-plugin/plugin.json`]: JSON.stringify({ name: 'kit', version }),
+    [`.claude/plugins/synced/bucket/${folder}/agents/scout.md`]: '---\nname: scout\ndescription: d\n---\nLook.',
+  });
+  const files = { ...plugin('kit', '1'), ...plugin('kit~g9', '9'), ...plugin('kit~g10', '10') };
+  const off = buildHome({ ...files, '.claude/settings.json': JSON.stringify({ enabledPlugins: { 'kit@synced': false } }) });
+  const mods = off.nodes.filter((n) => n.type === 'mod');
+  assert.deepEqual(mods.map((n) => [n.id, n.version, n.active]), [['mod:kit', '10', false]]);
+  assert.deepEqual(off.nodes.filter((n) => n.type === 'agent').map((n) => [n.id, n.active]), [['agent:kit:scout', false]]);
+  assert.equal(buildHome(files).nodes.find((n) => n.id === 'mod:kit').active, true, 'on without a settings entry');
+});
+
+test('models named in your own skills count, and the sub-agent effort default is used', () => {
+  const { nodes, links } = buildHome({
+    '.claude/settings.json': JSON.stringify({ env: { CLAUDE_CODE_SUBAGENT_EFFORT: 'medium' } }),
+    '.claude/agents/a.md': '---\nname: a\ndescription: d\n---\nA.',
+    '.claude/skills/helpers/SKILL.md': '---\nname: helpers\ndescription: d\n---\nAsk Grok.', '.claude/skills/helpers/MODELS.md': 'Pictures: Nano Banana',
+    '.claude/skills-disabled/old/SKILL.md': '---\nname: old\ndescription: d\n---\nAsk Kimi.',
+  });
+  const active = nodes.filter((n) => n.type === 'model' && n.active).map((n) => n.id).sort();
+  assert.deepEqual(active, ['model:grok', 'model:nano-banana'], 'a parked skill does not switch a model on');
+  assert.ok(links.some((l) => l.source === 'skill:helpers' && l.target === 'model:grok'));
+  assert.equal(nodes.find((n) => n.id === 'agent:a').effort, 'medium');
 });
 
 test('agent tools: no list means every tool', () => {
