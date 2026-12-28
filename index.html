@@ -91,8 +91,11 @@
         <button id="sound" class="pill icon on" aria-pressed="true" aria-label="Sound effects" title="Sound effects"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="mute" d="M16 9l6 6M22 9l-6 6"/></svg></button>
       </div>
       <div class="search">
-        <label><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"/></svg><input id="search" type="search" placeholder="Search the brain…" autocomplete="off" spellcheck="false" aria-label="Search the brain"></label>
-        <div id="results" class="results" hidden></div>
+        <label><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"/></svg><input id="search" type="search" placeholder="Search the brain…" autocomplete="off" spellcheck="false" aria-label="Search the brain" role="combobox" aria-autocomplete="list" aria-controls="hits" aria-expanded="false"></label>
+        <div id="results" class="results" hidden>
+          <div id="hits" role="listbox" aria-label="Search results"></div>
+          <div id="results-note" class="empty" role="status"></div>
+        </div>
       </div>
       <div class="subtabs" id="subtabs" aria-label="Layouts"></div>
     </div>
@@ -172,6 +175,7 @@
   <script src="js/layouts.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/sfx.js"></script>
+  <script src="js/search.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

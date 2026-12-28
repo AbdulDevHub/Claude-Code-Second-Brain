@@ -2,12 +2,13 @@
 function startSecondBrain(isDemo) {
   const BRAIN = window.BRAIN;
   const $ = (s) => document.querySelector(s);
-  if (!BRAIN || !window.NeuralEngine || !window.NeuralRenderer || !window.NeuralLayouts) {
+  if (!BRAIN || !window.NeuralEngine || !window.NeuralRenderer || !window.NeuralLayouts || !window.NeuralSearch) {
     $('#boot-log').textContent = 'FATAL: no brain data. Run `npm run build` first.';
     return;
   }
   const { Physics, OrbitCamera } = window.NeuralEngine;
   const Layouts = window.NeuralLayouts;
+  const Search = window.NeuralSearch;
   const Sfx = window.NeuralSfx || { play() {}, setEnabled() {} }; // sound is optional
   const TAU = Math.PI * 2;
 
@@ -43,18 +44,8 @@ function startSecondBrain(isDemo) {
     { key: 'apps', label: 'Applications', title: 'APPLICATIONS', deck: true },
     { key: 'health', label: 'Health', title: 'HEALTH CHECK', deck: true },
   ];
-  // Mirrors HEALTH_KINDS in scripts/lib/health.mjs, plus a plain-language fix for each.
-  const HEALTH_KINDS = [
-    ['missing-script', 'HOOK SCRIPT MISSING', 'warn', 'Restore the script or remove the hook from settings.json.'],
-    ['unknown-model', 'UNKNOWN MODEL', 'warn', 'Set model: to fable, opus, sonnet, haiku or inherit.'],
-    ['unindexed', 'NOT IN THE MEMORY INDEX', 'warn', 'Add a line for it to that project\'s MEMORY.md, or delete the file.'],
-    ['missing-link', 'LINKS TO NOTHING', 'warn', 'Write the missing memory or note, or fix the link.'],
-    ['no-description', 'NO DESCRIPTION', 'warn', 'Add a description: line so Claude knows when it applies.'],
-    ['orphan', 'NOT LINKED', 'info', 'Link it to related memories or notes with [[name]].'],
-    ['stale', 'NOT TOUCHED LATELY', 'warn', 'Check it is still true, then update or delete it.'],
-    ['parked', 'PARKED', 'info', 'Switched off in Toolbox. Fine if that was on purpose.'],
-  ];
   const HEALTH = Array.isArray(BRAIN.health) ? BRAIN.health : [];
+  const HEALTH_KINDS = Array.isArray(BRAIN.healthKinds) ? BRAIN.healthKinds : []; // { kind, level, title, fix, prompt } from scripts/lib/health.mjs
   const BASE_R = { core: 22, hub: 9.5, project: 8, group: 9, section: 5, memory: 5.5, note: 5.5, skill: 9, mod: 12, agent: 12, mcp: 12, hook: 9, model: 12, reference: 5.5 };
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isPhone = () => window.innerWidth <= 900;
@@ -68,13 +59,14 @@ function startSecondBrain(isDemo) {
   }
 
   // ---------- graph data ----------
-  const channelOf = (n) => (n.type === 'group' ? (n.id.includes('hook') ? 'hook' : n.id.includes('skill') ? 'skill' : 'mod') : n.type);
+  const GROUP_CHANNELS = [['hooks', 'hook'], ['skills', 'skill'], ['agents', 'agent'], ['notes', 'note'], ['reference', 'reference'], ['mods', 'mod']];
+  const channelOf = (n) => (n.type === 'group' ? (GROUP_CHANNELS.find((g) => n.id.startsWith(`group:${g[0]}`)) || [0, 'mod'])[1] : n.type);
   const colorOf = (n) => COLORS[n.type === 'hub' ? HUB_COLOR[n.id] || 'hub' : channelOf(n)] || '#ffffff';
   // Every node and link gets the same fixed set of fields up front. Objects with one shape keep V8's
   // property access fast in the physics and render loops; adding fields later made physics ~7x slower.
   const nodes = BRAIN.nodes.map((n, i) => ({
     id: n.id, type: n.type, label: n.label, desc: n.desc || '', body: n.body || '', file: n.file, mtime: n.mtime, size: n.size || 0,
-    sub: n.sub, project: n.project, from: n.from, version: n.version, model: n.model, active: n.active,
+    sub: n.sub, project: n.project, from: n.from, version: n.version, model: n.model, effort: n.effort, tools: n.tools, manual: n.manual === true, active: n.active,
     channel: channelOf(n), color: colorOf(n), seed: i * 1.37, visibleNow: true,
     degree: 0, r: 0, q: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: null, fy: null, fz: null, tx: 0, ty: 0, tz: 0,
     p: null, rgb: null, rgbDark: null, rgbLight: null, sprite: null, bodySprite: null, badge: null, hubBadge: null, edgeStyle: '',
@@ -235,16 +227,16 @@ function startSecondBrain(isDemo) {
   }
   function healthDeck() {
     const sum = BRAIN.stats && BRAIN.stats.health;
-    if (!sum) return '<div class="empty">No health data. Rebuild with <code>npm run build</code>.</div>';
+    if (!sum || !HEALTH_KINDS.length) return '<div class="empty">No health data. Rebuild with <code>npm run build</code>.</div>';
     const toTidy = sum.flagged ?? sum.checked - sum.clean; // distinct files, not individual issues
     const parked = HEALTH.filter((h) => h.kind === 'parked').length;
-    const groups = HEALTH_KINDS.map(([kind, title, level, fix]) => {
+    const groups = HEALTH_KINDS.map(({ kind, title, level, fix, prompt }) => {
       const list = HEALTH.filter((h) => h.kind === kind && byId.has(h.id));
       if (!list.length) return '';
       return `
         <section class="app-group health-group ${level}">
-          <h3>${title} <span>${list.length}</span></h3>
-          <p class="fix">${esc(fix)}</p>
+          <h3>${esc(title.toUpperCase())} <span>${list.length}</span></h3>
+          <div class="fix-row"><p class="fix">${esc(fix)}</p>${prompt ? `<button class="copy" data-prompt="${esc(kind)}">Copy fix prompt</button>` : ''}</div>
           <div class="cards">${list.map((h) => {
             const n = byId.get(h.id);
             return `
@@ -261,14 +253,18 @@ function startSecondBrain(isDemo) {
     return `
       <div class="deck-head">
         <div><div class="eyebrow">HEALTH CHECK · WHAT TO TIDY IN ~/.CLAUDE</div>
-        <h2>${sum.clean}/${sum.checked} clean <small>${toTidy ? `${toTidy} file${toTidy === 1 ? '' : 's'} to tidy` : 'Everything is tidy'} · ${parked} parked</small></h2></div>
+        <h2>${sum.clean}/${sum.checked} clean <small>${toTidy ? `${toTidy} file${toTidy === 1 ? '' : 's'} to tidy` : 'Everything is tidy'} · ${parked} parked</small></h2>
+        <p class="fix">Copy fix prompt gives you a request to paste into Claude Code. It asks before it changes anything.</p></div>
       </div>
       ${groups || '<div class="empty">Nothing to report.</div>'}`;
   }
   function skillsDeck() {
     const skills = nodes.filter((n) => n.type === 'skill');
     const active = skills.filter((n) => n.active !== false).length;
-    const total = skills.reduce((s, n) => s + tokens(n), 0), max = Math.max(1, ...skills.map(tokens));
+    const max = Math.max(1, ...skills.map(tokens));
+    // Every session loads the name and description of each skill Claude can pick (cut at 1,536 characters); the skill itself loads only when used.
+    const listed = skills.filter((n) => n.active !== false && !n.manual);
+    const always = Math.round(listed.reduce((s, n) => s + n.label.length + Math.min(1536, n.desc.length), 0) / 4);
     const list = skills
       .filter((n) => deckFilter === 'all' || (deckFilter === 'active' ? n.active !== false : n.active === false))
       .sort((a, b) => tokens(b) - tokens(a) || a.label.localeCompare(b.label));
@@ -276,7 +272,7 @@ function startSecondBrain(isDemo) {
       .map(([k, l]) => `<button class="tab ${deckFilter === k ? 'on' : ''}" data-filter="${k}" aria-pressed="${deckFilter === k}">${l}</button>`).join('');
     return `
       <div class="deck-head">
-        <div><div class="eyebrow">SKILLS DECK · RANKED BY SIZE</div><h2>${skills.length} skills <small>${active} active · ~${fmtTok(total)} tokens if all loaded</small></h2></div>
+        <div><div class="eyebrow">SKILLS DECK · RANKED BY SIZE</div><h2>${skills.length} skills <small>${active} active · their names and descriptions take ~${fmtTok(always)} tokens in every session</small></h2></div>
         <div class="seg">${seg}</div>
       </div>
       <div class="cards">${list.map((n) => `
@@ -286,10 +282,12 @@ function startSecondBrain(isDemo) {
           <span class="cmeta">${esc((n.sub || 'skill').toUpperCase())}${n.model ? ` · ${esc(String(n.model).toUpperCase())}` : ''} · <b>${n.active === false ? 'PARKED' : 'ACTIVE'}</b></span>
           ${n.desc ? `<span class="desc">${esc(truncate(n.desc, 96))}</span>` : ''}
           <span class="bar"><i style="width:${Math.max(2, (tokens(n) / max) * 100).toFixed(1)}%"></i></span>
-          <span class="tok">~${fmtTok(tokens(n))} tokens</span>
+          <span class="tok">~${fmtTok(tokens(n))} tokens when used${n.manual ? ' · only you can start it' : ''}</span>
         </button>`).join('') || '<div class="empty">Nothing here.</div>'}
       </div>`;
   }
+  // An agent's tile says which model runs it; other tools show their kind.
+  const appMeta = (n) => (n.type === 'agent' ? [n.from ? n.label.split(':')[0] : n.sub, n.model || 'same model as the chat'].filter(Boolean).join(' · ') : String(n.sub || TYPE_NAMES[n.type]));
   function appsDeck() {
     const groups = [['MCP SERVERS', 'mcp'], ['MODS & PLUGINS', 'mod'], ['AGENTS', 'agent'], ['HOOKS', 'hook']];
     return `
@@ -303,14 +301,16 @@ function startSecondBrain(isDemo) {
           <div class="apps">${list.map((n) => `
             <button class="app ${n.active === false ? 'parked' : ''}" data-id="${esc(n.id)}" style="--c:${n.color}">
               <span class="hexi">${icon(n)}</span>
-              <span class="name">${esc(n.label)}</span>
-              <span class="cmeta">${esc(String(n.sub || TYPE_NAMES[n.type]).toUpperCase())} · ${n.active === false ? 'PARKED' : 'ACTIVE'}</span>
+              <span class="name" title="${esc(n.label)}">${esc(n.type === 'agent' ? n.label.split(':').pop() : n.label)}</span>
+              <span class="cmeta">${esc(appMeta(n).toUpperCase())} · ${n.active === false ? 'PARKED' : 'ACTIVE'}</span>
             </button>`).join('')}
           </div>
         </section>`;
       }).join('')}`;
   }
   deck.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-prompt]');
+    if (p) { flashCopy(p, HEALTH_KINDS.find((k) => k.kind === p.dataset.prompt).prompt); return; }
     const f = e.target.closest('[data-filter]');
     if (f) { deckFilter = f.dataset.filter; renderDeck(); return; }
     const b = e.target.closest('[data-id]');
@@ -461,16 +461,16 @@ function startSecondBrain(isDemo) {
     ta.remove();
     return ok;
   }
-  panelHead.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-copy]');
-    if (!b || b.dataset.busy) return;
+  panelHead.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) flashCopy(b, b.dataset.copy); });
+  async function flashCopy(b, text) { // copies, and says so on the button for a moment
+    if (b.dataset.busy) return;
     const label = b.textContent;
     b.dataset.busy = '1';
-    const ok = await copyText(b.dataset.copy);
+    const ok = await copyText(text);
     b.textContent = ok ? 'Copied' : 'Copy failed';
     b.classList.add(ok ? 'done' : 'fail');
     setTimeout(() => { b.textContent = label; b.classList.remove('done', 'fail'); delete b.dataset.busy; }, 1400);
-  });
+  }
 
   function select(n) {
     if (!n) return;
@@ -490,12 +490,13 @@ function startSecondBrain(isDemo) {
       .sort((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label));
     const meta = [
       ['TYPE', TYPE_NAMES[n.type], true],
-      n.active != null ? ['STATUS', n.active ? 'ACTIVE' : n.type === 'model' ? 'INACTIVE · nothing names it yet' : 'PARKED · switched off in Toolbox', n.active ? 'ok' : 'warn'] : null,
+      n.active != null ? ['STATUS', n.active ? 'ACTIVE' : n.type === 'model' ? 'INACTIVE · nothing names it yet' : 'PARKED · switched off', n.active ? 'ok' : 'warn'] : null,
       n.sub && n.sub !== 'memory' ? ['CLASS', n.sub] : null,
       n.project ? ['PROJECT', n.project] : null,
       n.from && !n.project ? ['FROM', n.from] : null,
       n.version ? ['VERSION', 'v' + n.version] : null,
-      n.model ? ['MODEL', n.model] : null,
+      n.type === 'agent' || n.model ? ['MODEL', [n.model || 'same as the chat', n.effort ? `${n.effort} effort` : ''].filter(Boolean).join(' · ')] : null,
+      n.tools ? ['TOOLS', n.tools] : null,
       n.file ? ['SOURCE', n.file] : null,
       n.mtime ? ['MODIFIED', `${stamp(n.mtime)} · ${ago(n.mtime)}`] : null,
       n.size ? ['SIZE', `${bytes(n.size)} · ~${fmtTok(tokens(n))} tokens`] : null,
@@ -612,30 +613,53 @@ function startSecondBrain(isDemo) {
   renderFilters();
 
   // ---------- search ----------
-  const input = $('#search'), results = $('#results');
-  input.addEventListener('input', () => {
-    const q = input.value.trim().toLowerCase();
-    if (!q) { state.searchHits = null; results.hidden = true; return; }
-    const wordStart = new RegExp(`(^|[^\\w])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
-    const hits = nodes
-      .map((n) => ({ n, score: n.label.toLowerCase().includes(q) ? 2 : wordStart.test(`${n.desc || ''} ${n.body || ''}`) ? 1 : 0 }))
-      .filter((h) => h.score)
-      .sort((a, b) => b.score - a.score || a.n.label.localeCompare(b.n.label));
+  const input = $('#search'), results = $('#results'), hitList = $('#hits'), note = $('#results-note');
+  const MAX_RESULTS = 30;
+  let cursor = -1; // the result the arrow keys are on; Enter opens it
+  const rows = () => [...results.querySelectorAll('[data-id]')];
+  const mark = (text) => Search.highlight(text, input.value).map((p) => (p.hit ? `<mark>${esc(p.text)}</mark>` : esc(p.text))).join('');
+  function showResults(open) {
+    results.hidden = !open;
+    input.setAttribute('aria-expanded', String(open));
+    if (!open) input.removeAttribute('aria-activedescendant');
+  }
+  function setCursor(i) {
+    const list = rows();
+    cursor = list.length ? (i + list.length) % list.length : -1;
+    list.forEach((b, k) => { b.classList.toggle('on', k === cursor); b.setAttribute('aria-selected', String(k === cursor)); });
+    if (cursor < 0) { input.removeAttribute('aria-activedescendant'); return; }
+    input.setAttribute('aria-activedescendant', list[cursor].id);
+    list[cursor].scrollIntoView({ block: 'nearest' });
+  }
+  function runSearch() {
+    if (!input.value.trim()) { state.searchHits = null; showResults(false); return; }
+    const hits = Search.search(nodes, input.value);
     state.searchHits = new Set(hits.map((h) => h.n.id));
-    results.hidden = false;
-    results.innerHTML = hits.length
-      ? hits.slice(0, 10).map(({ n }) => `<button data-id="${esc(n.id)}" style="--c:${n.color}"><span class="dot"></span>${esc(n.label)}<span class="type">${TYPE_NAMES[n.type]}</span></button>`).join('')
-      : '<div class="empty">No matches yet.</div>';
+    hitList.innerHTML = hits.length
+      ? hits.slice(0, MAX_RESULTS).map(({ n }, i) => `
+        <button id="hit-${i}" role="option" tabindex="-1" data-id="${esc(n.id)}" style="--c:${n.color}">
+          <span class="dot"></span>
+          <span class="hit"><span class="name">${mark(n.label)}</span><span class="line">${mark(Search.matchLine(n, input.value))}</span></span>
+          <span class="type">${esc(TYPE_NAMES[n.type])}${n.project && n.type === 'memory' ? `<small>${esc(n.project)}</small>` : ''}</span>
+        </button>`).join('')
+      : '';
+    note.textContent = !hits.length ? 'Nothing holds all of those words. Try fewer.'
+      : hits.length > MAX_RESULTS ? `The best ${MAX_RESULTS} of ${hits.length}. Add a word to narrow it down.` : '';
+    showResults(true);
+    results.scrollTop = 0;
+    setCursor(0);
+  }
+  function openHit(id) { select(byId.get(id)); showResults(false); }
+  input.addEventListener('input', runSearch);
+  input.addEventListener('keydown', (e) => {
+    if (results.hidden || !rows().length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setCursor(cursor + (e.key === 'ArrowDown' ? 1 : -1)); }
+    else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); openHit(rows()[cursor].dataset.id); input.blur(); }
   });
   results.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus so blur doesn't close it first
-  results.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-id]');
-    if (!b) return;
-    select(byId.get(b.dataset.id));
-    results.hidden = true;
-  });
-  input.addEventListener('blur', () => { results.hidden = true; });
-  input.addEventListener('focus', () => { if (input.value.trim()) input.dispatchEvent(new Event('input')); });
+  results.addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) openHit(b.dataset.id); });
+  input.addEventListener('blur', () => showResults(false));
+  input.addEventListener('focus', runSearch);
 
   // ---------- activity (files edited per day, last 30 days) ----------
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
@@ -712,12 +736,14 @@ function startSecondBrain(isDemo) {
   soundBtn.addEventListener('click', () => { prefs.sound = !prefs.sound; Sfx.setEnabled(prefs.sound); syncSoundBtn(); savePrefs(); });
   // A soft tap for every other button in the HUD.
   document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn) Sfx.play('tap'); });
-  speed.addEventListener('input', () => { state.motion = Number(speed.value) / 100; });
+  const syncSpeed = () => { state.motion = Number(speed.value) / 100; speed.style.setProperty('--fill', `${speed.value / 2}%`); };
+  speed.addEventListener('input', syncSpeed);
+  syncSpeed(); // Firefox restores the slider after a reload
   $('#recenter').addEventListener('click', () => {
     if (state.selected) closePanel(); else recenter();
     cam.goal.pitch = state.flat ? 0 : 0.46;
     state.highlight = null; activeDay = null; renderActivity();
-    input.value = ''; state.searchHits = null; results.hidden = true;
+    input.value = ''; runSearch();
   });
   document.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
     lastInteract = performance.now();
