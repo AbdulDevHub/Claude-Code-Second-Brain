@@ -21,6 +21,8 @@ Claude Code remembers you through plain files in `~/.claude`: your `CLAUDE.md`, 
 - **Private by default:** a local build script scans and scrubs your files, and refuses to write output if anything personal survives.
 - **Built from scratch:** hand-written layouts, 3D physics, camera and Canvas 2D renderer. No graph library, no WebGL, no npm dependencies. It opens straight from disk.
 
+🎬 **Prefer a video?** [Second Brain, Explained](https://github.com/AbdulDevHub/Claude-Code-Second-Brain/releases/tag/explainer-video) covers the features, the code and the main decisions in four and a half minutes.
+
 **Contents** | <a href="#-features"><kbd>✨ Features</kbd></a> <a href="#-installation"><kbd>📦 Install</kbd></a> <a href="#-what-you-are-looking-at"><kbd>🔭 Node Guide</kbd></a> <a href="#-views"><kbd>🪐 Views</kbd></a> <a href="#️-how-it-works"><kbd>⚙️ How It Works</kbd></a> <a href="#-faq"><kbd>❓ FAQ</kbd></a> <a href="#-project-structure"><kbd>📁 Structure</kbd></a>
 
 ---

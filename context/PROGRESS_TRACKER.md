@@ -12,6 +12,8 @@ Keep it short: change these lines when they stop being true. What was done and w
 - Nothing active.
 
 ## Next steps
+- Let the audio agent improve the UI sounds. Why: the cues in `js/sfx.js` (hover, open, close, view switch, buttons) are simple synthesized tones it has never worked on. Trigger: when the owner says so. First step: ask `audio-agent` to review them and offer a few options to listen to, before changing the code.
+- Update the explainer video. Why: it was made on 2026-12-26, before the latest scanner fixes, and its last scene should suit any GitHub user. Trigger: when the owner has time. First step: change the film with `sensei-agent`, then replace the file with `gh release upload explainer-video <file> --clobber`, keeping the file name so the links still work.
 - Show which memories Claude actually opens, by counting reads in the session logs (`projects/**/*.jsonl`). Why: a memory nobody reads is one to fix or drop. First step: check on the PC how a recalled memory appears in a log. Skills are already covered by Claude Code's own `/skill-doctor`.
 - Skills inside plugins aren't scanned yet (their agents and hooks are).
 - Decide whether the Skills and Applications decks should respect the Menu channel filters (right now they ignore them).
