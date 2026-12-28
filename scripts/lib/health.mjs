@@ -117,7 +117,7 @@ export function checkHealth(graph, now = Date.now()) {
     if ((n.type === 'agent' || n.type === 'skill') && n.model && modelFamily(n.model) === undefined) add('unknown-model', n, `asks for model "${n.model}", which isn't Fable, Opus, Sonnet or Haiku`);
     if (n.type === 'hook' && n.missing === true) add('missing-script', n, 'its script file is gone, so this hook fails every time it fires');
     // A parked mod is already listed; its hooks being off follows from that, so they aren't listed again.
-    if (PARKABLE.has(n.type) && n.active === false && !(n.type === 'hook' && n.from)) add('parked', n, n.type === 'hook' ? 'all hooks are off (disableAllHooks)' : `${n.type} is switched off`);
+    if (PARKABLE.has(n.type) && n.active === false && !(n.type === 'hook' && n.from)) add('parked', n, n.type === 'hook' ? 'all hooks are off (disableAllHooks)' : 'switched off');
   }
 
   const warnKinds = new Set(HEALTH_KINDS.filter((k) => k.level === 'warn').map((k) => k.kind));

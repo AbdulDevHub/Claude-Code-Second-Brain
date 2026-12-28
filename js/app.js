@@ -223,6 +223,7 @@ function startSecondBrain(isDemo) {
     document.body.classList.toggle('deck-open', !!view.deck);
     deck.hidden = !view.deck;
     if (!view.deck) { deck.innerHTML = ''; return; }
+    deck.scrollTop = 0;
     deck.innerHTML = view.key === 'skills' ? skillsDeck() : view.key === 'health' ? healthDeck() : appsDeck();
   }
   function healthDeck() {
@@ -279,7 +280,7 @@ function startSecondBrain(isDemo) {
         <button class="card ${n.active === false ? 'parked' : ''}" data-id="${esc(n.id)}" style="--c:${n.color}">
           <span class="ico">${icon(n)}</span>
           <span class="name">/${esc(n.label)}</span>
-          <span class="cmeta">${esc((n.sub || 'skill').toUpperCase())}${n.model ? ` · ${esc(String(n.model).toUpperCase())}` : ''} · <b>${n.active === false ? 'PARKED' : 'ACTIVE'}</b></span>
+          <span class="cmeta">${esc((n.sub && n.sub !== 'parked' ? n.sub : 'skill').toUpperCase())}${n.model ? ` · ${esc(String(n.model).toUpperCase())}` : ''} · <b>${n.active === false ? 'PARKED' : 'ACTIVE'}</b></span>
           ${n.desc ? `<span class="desc">${esc(truncate(n.desc, 96))}</span>` : ''}
           <span class="bar"><i style="width:${Math.max(2, (tokens(n) / max) * 100).toFixed(1)}%"></i></span>
           <span class="tok">~${fmtTok(tokens(n))} tokens when used${n.manual ? ' · only you can start it' : ''}</span>
