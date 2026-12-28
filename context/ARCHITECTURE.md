@@ -7,8 +7,8 @@ Read before touching the build, layouts or renderer. Update when a layer, data f
 ```
 ~/.claude ─► scripts/build.mjs ─► redact + leak check ─► data.js (window.BRAIN) ─► app.js ─► layouts.js / engine.js ─► renderer.js
 ```
-- **Build (Node):** `sources.mjs` has one scanner per source (hooks come from `settings.json`, mod `hooks/hooks.json` and project `.claude/settings*.json`: one node per script, with commands never emitted). `graph.mjs` registers nodes and links and resolves `[[wikilinks]]`, relative `.md` links and name mentions. `redact.mjs` scrubs, then refuses to write if anything personal survives. `health.mjs` runs read-only checks on the finished graph (it uses `graph.unresolved` and `graph.refs`). Output: `{ nodes, links, stats, health }`, with the summary in `stats.health`.
-- **Node fields from the build:** `id, type, label, desc, body, file, mtime, size, sub, project, version, model, active`. Types are `core, section, hub, project, memory, note, skill, mod, mcp, agent, reference, group`. `active === false` means parked.
+- **Build (Node):** `sources.mjs` has one scanner per source (hooks come from `settings.json`, mod `hooks/hooks.json` and project `.claude/settings*.json`: one node per script, with commands never emitted). `graph.mjs` registers nodes and links and resolves `[[wikilinks]]`, relative `.md` links and name mentions. `redact.mjs` scrubs, then refuses to write if anything personal survives. `health.mjs` runs read-only checks on the finished graph (it uses `graph.unresolved` and `graph.refs`). Output: `{ nodes, links, stats, health, healthKinds }`, with the summary in `stats.health`. `healthKinds` carries each kind's title, fix line and copyable prompt, so `health.mjs` is the only place that defines them.
+- **Node fields from the build:** `id, type, label, desc, body, file, mtime, size, sub, project, from, version, model, effort, tools, manual, lines, active`. A memory's `mtime` is the `modified` date in its frontmatter when there is one. A project path starts with `*` where the home part of the folder name was cut. Types are `core, section, hub, project, memory, note, skill, mod, mcp, agent, hook, model, reference, group`. `active === false` means parked.
 - **Links:** `kind` is `structure` (source = parent; core → hub → group/project → item), `wikilink` or `mention`.
 
 ## Browser layers
@@ -20,7 +20,8 @@ Read before touching the build, layouts or renderer. Update when a layer, data f
 - **engine.js:** `Physics` (d3-force style in 3D; `flat` decays z) and `OrbitCamera` (goal-easing; `project`, `rotate`, `unprojectDelta`).
 - **renderer.js:** draw order is stars → dust → captions → links → nodes → labels → reticles. Dust is stored as typed arrays, morphed from the previous cloud (`setDust`, `burst`) and bucketed by color × brightness. Glow, body, spark and badge sprites are cached once per key.
 - **sfx.js:** `window.NeuralSfx` (`play(name, node)`, `setEnabled`). Sounds are synthesized per call (oscillators + one cached noise buffer) into a compressor and master gain; nothing plays before the first pointer or key press. app.js falls back to a no-op if it is missing.
+- **search.js:** `window.NeuralSearch` (`search(nodes, query)`, `matchLine`, `highlight`). Pure functions; app.js draws the list and handles the keys.
 - **glyphs.js:** `PATHS` (24×24 stroke icons) and `glyphFor(node)` (name regex rules, then a type fallback).
 
 ## Camera modes
-3D layouts orbit (pitch −0.46, auto-orbit when idle). Flat layouts lock yaw to a multiple of 2π and pitch to 0, and dragging pans. Selecting a node makes the camera follow it.
+3D layouts orbit (pitch +0.46, seen from above, auto-orbit when idle). Flat layouts lock yaw to a multiple of 2π and pitch to 0, and dragging pans. Selecting a node makes the camera follow it.
