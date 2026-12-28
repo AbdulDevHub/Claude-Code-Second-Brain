@@ -3,6 +3,7 @@ name: api-rate-limits
 description: The weather API allows 60 calls a minute; cache responses for 10 minutes
 metadata:
   type: project
+  modified: 2026-11-20T15:00:00.000Z
 ---
 
 Cache every forecast for 10 minutes keyed by rounded coordinates.
