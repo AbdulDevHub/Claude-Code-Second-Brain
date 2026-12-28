@@ -22,7 +22,9 @@ export const lsMarkdown = (path) => ls(path).filter((f) => f.endsWith('.md') && 
 
 export const isFile = (path) => existsSync(path) && statSync(path).isFile();
 export const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
-export const mtime = (path) => statSync(path).mtimeMs;
+const ZIP_EPOCH_END = Date.UTC(1981, 0, 1); // files unpacked from a zip without dates say 1 January 1980
+/** A file's date, or 0 (undated) for that placeholder, which would stretch the timeline back to 1980. */
+export const mtime = (path) => { const t = statSync(path).mtimeMs; return t < ZIP_EPOCH_END ? 0 : t; };
 /** When a memory was last written: the `modified` date Claude Code keeps in its frontmatter, or the file's own date. */
 export const modifiedAt = (meta, path) => Date.parse(meta.metadata?.modified || meta.modified || '') || mtime(path);
 export const titleCase = (s) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
