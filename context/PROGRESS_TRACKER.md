@@ -12,6 +12,7 @@ Keep it short: change these lines when they stop being true. What was done and w
 - Nothing active.
 
 ## Next steps
+- Some claude.ai plugins show twice under Applications ("Hub Agents~G4" active, "Hub Agents" parked); waiting for the owner's OK to fix. Likely cause: synced folders can end in `~g<number>` (`hub-agents~g4`), and `scanMods` uses the folder name as the plugin's name, so it never matches the plain name in settings. First step: in `scanMods` (`scripts/lib/sources.mjs`), drop that ending and keep the newest folder when a plugin has two, with a test.
 - Show which memories Claude actually opens, by counting reads in the session logs (`projects/**/*.jsonl`). Why: a memory nobody reads is one to fix or drop. First step: check on the PC how a recalled memory appears in a log. Skills are already covered by Claude Code's own `/skill-doctor`.
 - Skills inside plugins aren't scanned yet (their agents and hooks are).
 - Decide whether the Skills and Applications decks should respect the Menu channel filters (right now they ignore them).
