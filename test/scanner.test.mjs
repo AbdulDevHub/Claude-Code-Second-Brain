@@ -56,6 +56,14 @@ test('redaction scrubs emails, home paths and usernames, and keeps package specs
   assert.equal(findLeak('oops ada was here'), 'ada');
 });
 
+test('redaction catches a user name with punctuation in the forms folder names and labels give it', () => {
+  const { redact, findLeak } = createRedactor('ada.l');
+  for (const s of ['~/.claude/projects/-Users-ada-l/memory', '-mnt-c-Users-ada-l-Code-shop', 'mnt c Users ada l Code shop']) {
+    assert.ok(findLeak(s), s);
+    assert.doesNotMatch(redact(s), /ada.l/);
+  }
+});
+
 test('graph de-duplicates links and ignores missing endpoints', () => {
   const g = new BrainGraph({ redact: (s) => s });
   g.addNode('a', { label: 'A', type: 'hub' });
@@ -329,8 +337,20 @@ test('subfolders of notes and reference: small ones become a group, a big pack b
   assert.ok(!own.health.some((h) => h.kind === 'missing-link'));
 });
 
+test('[[links]] pick your own file over one in a pack, and the neighbour over a file elsewhere', () => {
+  const pack = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`.claude/reference/pack/${i ? `rule-${i}` : 'caching'}.md`, '# Rule']));
+  const { links } = buildHome({
+    '.claude/notes/caching.md': '# Caching', '.claude/notes/start.md': '# Start\n[[caching]] and [[rule-3]]',
+    '.claude/notes/x/README.md': '# X\n[[plan]]', '.claude/notes/x/plan.md': '# Plan X', '.claude/notes/y/plan.md': '# Plan Y', '.claude/notes/y/more.md': '# More', ...pack,
+  });
+  const from = (id) => links.filter((l) => l.source === id && l.kind === 'wikilink').map((l) => l.target);
+  assert.deepEqual(from('note:start'), ['note:caching', 'ref:pack/']);
+  assert.deepEqual(from('note:x/README'), ['note:x/plan']);
+});
+
 test('stray files where folders are expected never stop the build', () => {
   const { nodes } = buildHome({
+    '.claude/notes/folder.md/inner.txt': 'x', '.claude/projects/-Users-me-Code-app/memory/folder.md/inner.txt': 'x',
     '.claude/plugins/synced/desktop.ini': 'x', '.claude/plugins/kit/.claude-plugin/plugin.json': '{"name":"kit"}', '.claude/plugins/kit/agents': 'not a folder', '.claude/projects/notes.txt': 'x',
   });
   assert.ok(nodes.some((n) => n.id === 'mod:kit'));
@@ -365,6 +385,9 @@ test('agent tools: no list means every tool', () => {
   assert.equal(agentTools({ tools: 'Read,  Bash' }), 'Read, Bash');
   assert.equal(agentTools({ tools: '[Read, "mcp__web__get", Bash]' }), 'Read, Bash, web (1)');
   assert.equal(agentTools({ disallowedTools: 'Write, Edit' }), 'All tools except Write, Edit');
+  assert.equal(agentTools({ tools: 'Read, mcp__github__*, mcp__web, mcp__web__get' }), 'Read, github (all), web (all)');
+  assert.equal(agentTools({ disallowedTools: 'mcp__*' }), 'All tools except every MCP tool');
+  assert.equal(agentTools(frontmatter('---\ntools: [\n  Read,\n  Grep\n]\nmodel: opus\n---\n').meta), 'Read, Grep');
 });
 
 test('skillOverrides: "off" parks a skill, and a skill only you can start is marked', () => {

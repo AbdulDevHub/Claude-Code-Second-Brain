@@ -19,7 +19,7 @@ export class BrainGraph {
     this.nodes = new Map();
     this.links = [];
     this.linkKeys = new Set();
-    this.bySlug = new Map(); // slug -> [{ id, scope }]; two projects can each have a memory with the same name
+    this.bySlug = new Map(); // slug -> [{ id, scope, dir, weak }]; two projects can each have a memory with the same name
     this.byPath = new Map();
     this.documents = new Map(); // id -> { text, dir } for link resolution
     this.unresolved = []; // { source, target } for [[wikilinks]] and .md links that point nowhere
@@ -35,7 +35,7 @@ export class BrainGraph {
       .map(([k, v]) => [k, typeof v === 'string' ? this.redact(v) : v]));
     const body = clean.body || '';
     this.nodes.set(id, {
-      id, ...clean, desc: clean.desc || '', size: body.length,
+      id, ...clean, desc: clean.desc || '', size: Buffer.byteLength(body),
       body: this.omitBodies ? '' : body.slice(0, MAX_BODY),
     });
     return id;
@@ -54,20 +54,23 @@ export class BrainGraph {
   /**
    * Makes a node reachable by file path and by slug, and (optionally) scans its text for links.
    * `scope` is the project folder a memory belongs to; its [[links]] look there first.
+   * `weak` slugs (files inside a pack) are only used when nothing else has that name.
    */
-  register(id, { path, slugs = [], text, dir, scope } = {}) {
+  register(id, { path, slugs = [], text, dir, scope, weak = false } = {}) {
     if (path) this.byPath.set(resolve(path).toLowerCase(), id);
     for (const s of new Set(slugs.filter(Boolean).map((s) => s.toLowerCase()))) {
       if (!this.bySlug.has(s)) this.bySlug.set(s, []);
-      this.bySlug.get(s).push({ id, scope });
+      this.bySlug.get(s).push({ id, scope, dir, weak });
     }
     if (text != null) this.documents.set(id, { text, dir, scope });
   }
 
-  /** The node a [[slug]] points at: the same project first, then notes and tools, then any other project. */
-  findSlug(slug, scope) {
-    const hits = this.bySlug.get(slug.toLowerCase()) || [];
-    return (hits.find((h) => h.scope && h.scope === scope) || hits.findLast((h) => !h.scope) || hits.at(-1))?.id;
+  /** The node a [[slug]] points at: the same project or folder first, then notes and tools, then any other project, then packs. */
+  findSlug(slug, { scope, dir } = {}) {
+    const all = this.bySlug.get(slug.toLowerCase()) || [];
+    const hits = all.filter((h) => !h.weak);
+    return (hits.find((h) => h.scope && h.scope === scope) || hits.find((h) => h.dir && h.dir === dir)
+      || hits.findLast((h) => !h.scope) || hits.at(-1) || all.at(-1))?.id;
   }
 
   resolveCrossLinks() {
@@ -80,7 +83,7 @@ export class BrainGraph {
       const { dir } = doc;
       const text = stripCode(doc.text); // `[[example]]` in code is documentation, not a link
       for (const m of text.matchAll(/\[\[([^\]|#\n]{1,80})(?:[|#][^\]\n]*)?\]\]/g)) {
-        const slug = m[1].trim(), hit = this.findSlug(slug, doc.scope);
+        const slug = m[1].trim(), hit = this.findSlug(slug, doc);
         if (hit) { this.refs.push({ source: id, target: hit }); this.link(id, hit, 'wikilink'); } else if (slug) miss(id, slug);
       }
       if (dir) for (const m of text.matchAll(/\]\(([^)#\s]+\.md)\)/g)) {

@@ -23,6 +23,7 @@ test('an agent or skill asking for an unknown model is flagged', () => {
   g.addNode('agent:a', { label: 'a', type: 'agent', desc: 'd', model: 'gpt-4o' });
   g.addNode('agent:b', { label: 'b', type: 'agent', desc: 'd', model: 'inherit' });
   g.addNode('skill:c', { label: 'c', type: 'skill', desc: 'd', model: 'claude-haiku-4-5' });
+  g.addNode('agent:d', { label: 'd', type: 'agent', desc: 'd', model: 'arn:aws:profile/x', defaultModel: true }); // from settings, not its file
   const items = checkHealth(g).items.filter((i) => i.kind === 'unknown-model');
   assert.deepEqual(items.map((i) => i.id), ['agent:a']);
 });

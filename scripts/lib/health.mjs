@@ -114,7 +114,7 @@ export function checkHealth(graph, now = Date.now()) {
       const days = n.mtime ? Math.floor((now - n.mtime) / DAY) : 0;
       if (days > STALE_DAYS) add('stale', n, `last edited ${days} days ago`);
     }
-    if ((n.type === 'agent' || n.type === 'skill') && n.model && modelFamily(n.model) === undefined) add('unknown-model', n, `asks for model "${n.model}", which isn't Fable, Opus, Sonnet or Haiku`);
+    if ((n.type === 'agent' || n.type === 'skill') && n.model && !n.defaultModel && modelFamily(n.model) === undefined) add('unknown-model', n, `asks for model "${n.model}", which isn't Fable, Opus, Sonnet or Haiku`);
     if (n.type === 'hook' && n.missing === true) add('missing-script', n, 'its script file is gone, so this hook fails every time it fires');
     // A parked mod is already listed; its hooks being off follows from that, so they aren't listed again.
     if (PARKABLE.has(n.type) && n.active === false && !(n.type === 'hook' && n.from)) add('parked', n, n.type === 'hook' ? 'all hooks are off (disableAllHooks)' : 'switched off');
