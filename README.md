@@ -97,7 +97,7 @@ npm test             # parser, redaction, MCP and hook secrets, odd config files
   </tr>
 </table>
 
-![Skills cluster: active local and claude.ai skills next to dashed, parked ones](docs/screenshots/skills.png)
+![Skills deck: active local and claude.ai skills next to dashed, parked ones](docs/screenshots/skills.png)
 
 ---
 

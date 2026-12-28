@@ -425,8 +425,10 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
   .nav-row { flex-wrap: wrap; justify-content: flex-end; }
   body.panel-open .search, body.panel-open .motion { display: none; }
 }
-@media (max-width: 1400px) and (min-width: 901px) {
+@media (max-width: 1500px) and (min-width: 901px) {
   body.panel-open .brand-col h1 { font-size: 18px; }
+}
+@media (max-width: 1400px) and (min-width: 901px) {
   body.panel-open .tabs .tab { padding: 0 9px; font-size: 12px; }
 }
 
