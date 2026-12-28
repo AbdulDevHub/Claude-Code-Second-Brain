@@ -15,3 +15,6 @@ Thumbs.db
 
 # Third-party reference material, never published
 V2 Upgrade/
+
+# The explainer film (about 78 MB), kept on this PC only
+/docs/video/
